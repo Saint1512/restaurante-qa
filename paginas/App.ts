@@ -35,6 +35,37 @@ export class App {
   }
   async seccion(nombre: string) { await this.boton(nombre).click(); }
 
+  /* ----- Cuentas ----- */
+  async salir() { await this.boton('Salir').click(); }
+  async entrarEjemplo(rol: 'Superusuario' | Perfil) {
+    if (await this.boton('Salir').isVisible()) await this.salir();
+    await this.boton('Ingresar').click();
+    await this.enDialogo(rol).click();
+    await expect(this.dialogo).toBeHidden();
+  }
+  async abrirRegistro(rol: 'Cliente' | 'Cocinero' | 'Proveedor') {
+    await this.boton('Crear cuenta').click();
+    await this.enDialogo(rol).click();
+  }
+  async completarCodigo() {
+    await this.campo('Código de 6 dígitos').fill(await this.dialogo.locator('#codsim').innerText());
+    await this.enDialogo('Verificar').click();
+  }
+  async registrar(rol: 'Cliente' | 'Cocinero', nombre: string, correo: string) {
+    await this.abrirRegistro(rol);
+    await this.campo('Nombre').fill(nombre);
+    await this.campo('Correo').fill(correo);
+    await this.enDialogo('Enviar código').click();
+    await this.completarCodigo();
+  }
+  async ingresar(correo: string) {
+    await this.boton('Ingresar').click();
+    await this.campo('Correo').fill(correo);
+    await this.enDialogo('Enviar código').click();
+    await this.completarCodigo();
+  }
+  async cuenta(correo: string) { return (await this.sql(`SELECT * FROM usuarios WHERE contacto = '${correo}'`))[0]; }
+
   /* ----- Administrador ----- */
   async registrarInsumo(d: { nombre: string; inicial: string; minimo?: string; costo?: string; proveedor?: string }) {
     await this.perfil('Administrador');
