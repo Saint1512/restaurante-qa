@@ -1,0 +1,18 @@
+{
+  "name": "restaurante-qa",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Pruebas automatizadas del Sistema de restaurante (fase 1): interfaz y validación en base de datos",
+  "scripts": {
+    "test": "playwright test",
+    "test:ver": "playwright test --project=escritorio --headed --workers=1",
+    "test:ui": "playwright test --ui",
+    "reporte": "playwright show-report"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.63.0",
+    "@types/node": "22.10.2",
+    "sql.js": "1.10.3",
+    "@types/sql.js": "1.4.9"
+  }
+}
