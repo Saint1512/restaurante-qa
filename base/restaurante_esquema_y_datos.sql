@@ -54,7 +54,8 @@ CREATE TABLE insumos (
   costo_centimos  INTEGER NOT NULL CHECK (costo_centimos >= 0), -- por kg, litro o unidad
   proveedor_id    INTEGER REFERENCES proveedores(id),
   eliminado       INTEGER NOT NULL DEFAULT 0 CHECK (eliminado IN (0,1)),
-  creado_en       TEXT NOT NULL
+  creado_en       TEXT NOT NULL,
+  categoria       TEXT
 );
 CREATE TABLE platillos (
   id               TEXT PRIMARY KEY,
@@ -63,7 +64,57 @@ CREATE TABLE platillos (
   categoria        TEXT NOT NULL,
   precio_centimos  INTEGER NOT NULL CHECK (precio_centimos > 0),
   visible          INTEGER NOT NULL CHECK (visible IN (0,1)),
-  eliminado        INTEGER NOT NULL CHECK (eliminado IN (0,1))
+  eliminado        INTEGER NOT NULL CHECK (eliminado IN (0,1)),
+  estado           TEXT NOT NULL CHECK (estado IN ('pendiente','aprobada','rechazada')),
+  autor_id         TEXT REFERENCES usuarios(id),
+  decidido_por     TEXT,
+  motivo           TEXT
+);
+CREATE TABLE receta_faltantes ( -- insumos que el cocinero pide y no están en almacén
+  platillo_id  TEXT NOT NULL REFERENCES platillos(id),
+  nombre       TEXT NOT NULL,
+  categoria    TEXT NOT NULL,
+  cantidad     REAL NOT NULL,
+  unidad       TEXT NOT NULL,
+  PRIMARY KEY (platillo_id, nombre)
+);
+CREATE TABLE proveedor_categorias (
+  usuario_id  TEXT NOT NULL REFERENCES usuarios(id),
+  categoria   TEXT NOT NULL,
+  PRIMARY KEY (usuario_id, categoria)
+);
+CREATE TABLE consultas (
+  id           TEXT PRIMARY KEY,
+  autor_id     TEXT NOT NULL REFERENCES usuarios(id),
+  platillo_id  TEXT REFERENCES platillos(id),
+  estado       TEXT NOT NULL CHECK (estado IN ('abierta','cerrada')),
+  creado_en    TEXT NOT NULL
+);
+CREATE TABLE consulta_detalle (
+  consulta_id  TEXT NOT NULL REFERENCES consultas(id),
+  item         INTEGER NOT NULL,
+  nombre       TEXT NOT NULL,
+  categoria    TEXT NOT NULL,
+  cantidad     REAL NOT NULL,
+  unidad       TEXT NOT NULL,
+  PRIMARY KEY (consulta_id, item)
+);
+CREATE TABLE consulta_respuestas (
+  consulta_id      TEXT NOT NULL,
+  item             INTEGER NOT NULL,
+  usuario_id       TEXT NOT NULL REFERENCES usuarios(id),
+  tiene            INTEGER NOT NULL CHECK (tiene IN (0,1)),
+  precio_centimos  INTEGER NOT NULL,
+  nota             TEXT,
+  PRIMARY KEY (consulta_id, item, usuario_id),
+  FOREIGN KEY (consulta_id, item) REFERENCES consulta_detalle(consulta_id, item)
+);
+CREATE TABLE mensajes ( -- sin el texto: las conversaciones son privadas
+  id         TEXT PRIMARY KEY,
+  de_id      TEXT NOT NULL REFERENCES usuarios(id),
+  para_id    TEXT NOT NULL REFERENCES usuarios(id),
+  largo      INTEGER NOT NULL,
+  creado_en  TEXT NOT NULL
 );
 CREATE TABLE recetas (
   platillo_id  TEXT NOT NULL REFERENCES platillos(id),
@@ -162,7 +213,7 @@ CREATE VIEW v_stock AS
 CREATE VIEW v_porciones AS
   SELECT p.id AS platillo_id, p.nombre, MIN(MAX(0, CAST(s.stock / r.cantidad AS INTEGER))) AS porciones
     FROM platillos p JOIN recetas r ON r.platillo_id = p.id JOIN v_stock s ON s.insumo_id = r.insumo_id
-   WHERE p.eliminado = 0 GROUP BY p.id;
+   WHERE p.eliminado = 0 AND p.estado = 'aprobada' GROUP BY p.id;
 
 BEGIN;
 INSERT INTO proveedores VALUES
@@ -170,20 +221,29 @@ INSERT INTO proveedores VALUES
   (2, 'Mercado Central'),
   (3, 'Pesquera del Puerto');
 INSERT INTO usuarios VALUES
-  ('ejsuper', 'Administración', 'admin', 1, 'activo', 'correo', 'admin@example.com', NULL, NULL, NULL, NULL, NULL, NULL, NULL, '2026-12-23 22:43:44'),
-  ('ejcoci', 'Marco', 'cocinero', 0, 'activo', 'correo', 'marco@example.com', NULL, NULL, NULL, NULL, NULL, 'ejsuper', '2026-12-24 22:43:44', '2026-12-23 22:43:44'),
-  ('ejpen', 'Elena', 'cocinero', 0, 'pendiente', 'correo', 'elena@example.com', NULL, NULL, NULL, NULL, NULL, NULL, NULL, '2026-12-25 21:43:44'),
-  ('ejprov', 'Raúl', 'proveedor', 0, 'activo', 'correo', 'ventas@example.com', '20000000010', 'Pesquera del Puerto S.A.C.', 'Pesquera del Puerto', 3, NULL, 'ejsuper', '2026-12-24 22:43:44', '2026-12-23 22:43:44'),
-  ('ejcli', 'Ana', 'cliente', 0, 'activo', 'correo', 'ana@example.com', NULL, NULL, NULL, NULL, NULL, NULL, NULL, '2026-12-23 22:43:44');
+  ('ejsuper', 'Administración', 'admin', 1, 'activo', 'correo', 'admin@example.com', NULL, NULL, NULL, NULL, NULL, NULL, NULL, '2026-12-23 23:01:15'),
+  ('ejcoci', 'Marco', 'cocinero', 0, 'activo', 'correo', 'marco@example.com', NULL, NULL, NULL, NULL, NULL, 'ejsuper', '2026-12-24 23:01:15', '2026-12-23 23:01:15'),
+  ('ejpen', 'Elena', 'cocinero', 0, 'pendiente', 'correo', 'elena@example.com', NULL, NULL, NULL, NULL, NULL, NULL, NULL, '2026-12-25 22:01:15'),
+  ('ejprov', 'Raúl', 'proveedor', 0, 'activo', 'correo', 'ventas@example.com', '20000000010', 'Pesquera del Puerto S.A.C.', 'Pesquera del Puerto', 3, NULL, 'ejsuper', '2026-12-24 23:01:15', '2026-12-23 23:01:15'),
+  ('ejcli', 'Ana', 'cliente', 0, 'activo', 'correo', 'ana@example.com', NULL, NULL, NULL, NULL, NULL, NULL, NULL, '2026-12-23 23:01:15');
 INSERT INTO permisos_rol VALUES
   ('cliente', 'pedidos.crear'),
   ('cliente', 'vales.usar'),
   ('cocinero', 'cocina.pedidos'),
   ('cocinero', 'recetas.ver'),
+  ('cocinero', 'recetas.crear'),
+  ('cocinero', 'consultas.crear'),
   ('cocinero', 'inventario.contar'),
   ('cocinero', 'inventario.merma'),
+  ('cocinero', 'chat.usar'),
   ('proveedor', 'compras.atender'),
+  ('proveedor', 'alertas.ver'),
+  ('proveedor', 'consultas.responder'),
+  ('proveedor', 'chat.usar'),
   ('admin', 'recetas.ver'),
+  ('admin', 'recetas.aprobar'),
+  ('admin', 'consultas.crear'),
+  ('admin', 'chat.usar'),
   ('admin', 'inventario.contar'),
   ('admin', 'inventario.merma'),
   ('admin', 'resumen.ver'),
@@ -200,36 +260,42 @@ INSERT INTO vales VALUES
   ('ejv1', 'BIENVENIDA10', '%', 10, 3000, '2027-01-24', 100, NULL, 1),
   ('ejv2', 'ANA5', 'monto', 500, 2000, '2027-01-09', 1, 'ejcli', 1);
 INSERT INTO insumos VALUES
-  ('lomo', 'Lomo fino', 'g', 6000, 3000, 4800, 2, 0, '2026-12-23 22:43:44'),
-  ('pollo', 'Pechuga de pollo', 'g', 5000, 2000, 1600, 2, 0, '2026-12-23 22:43:44'),
-  ('pesc', 'Pescado blanco', 'g', 2200, 3000, 3200, 3, 0, '2026-12-23 22:43:44'),
-  ('papa', 'Papa amarilla', 'g', 14000, 5000, 450, 2, 0, '2026-12-23 22:43:44'),
-  ('cam', 'Camote', 'g', 4000, 2000, 320, 2, 0, '2026-12-23 22:43:44'),
-  ('ceb', 'Cebolla roja', 'g', 6000, 2000, 380, 2, 0, '2026-12-23 22:43:44'),
-  ('tom', 'Tomate', 'g', 5000, 2000, 400, 2, 0, '2026-12-23 22:43:44'),
-  ('lim', 'Limón', 'g', 2500, 2000, 700, 2, 0, '2026-12-23 22:43:44'),
-  ('aji', 'Ají amarillo', 'g', 1500, 1000, 900, 2, 0, '2026-12-23 22:43:44'),
-  ('cul', 'Culantro', 'g', 600, 300, 800, 2, 0, '2026-12-23 22:43:44'),
-  ('palta', 'Palta', 'g', 2000, 1000, 950, 2, 0, '2026-12-23 22:43:44'),
-  ('choc', 'Choclo', 'g', 3000, 1000, 600, 2, 0, '2026-12-23 22:43:44'),
-  ('arroz', 'Arroz', 'g', 20000, 8000, 420, 1, 0, '2026-12-23 22:43:44'),
-  ('fid', 'Fideo cabello de ángel', 'g', 3000, 1000, 650, 1, 0, '2026-12-23 22:43:44'),
-  ('ace', 'Aceite', 'ml', 9000, 4000, 890, 1, 0, '2026-12-23 22:43:44'),
-  ('sil', 'Sillao', 'ml', 2000, 1000, 1100, 1, 0, '2026-12-23 22:43:44'),
-  ('lev', 'Leche evaporada', 'ml', 5000, 3000, 980, 1, 0, '2026-12-23 22:43:44'),
-  ('cond', 'Leche condensada', 'ml', 900, 1500, 1600, 1, 0, '2026-12-23 22:43:44'),
-  ('huevo', 'Huevos', 'und', 60, 30, 60, 1, 0, '2026-12-23 22:43:44'),
-  ('pan', 'Pan de molde', 'g', 1500, 500, 1200, 1, 0, '2026-12-23 22:43:44'),
-  ('maiz', 'Maíz morado', 'g', 4000, 1500, 750, 1, 0, '2026-12-23 22:43:44'),
-  ('az', 'Azúcar', 'g', 8000, 3000, 400, 1, 0, '2026-12-23 22:43:44');
+  ('lomo', 'Lomo fino', 'g', 6000, 3000, 4800, 2, 0, '2026-12-23 23:01:15', 'Carnes y aves'),
+  ('pollo', 'Pechuga de pollo', 'g', 5000, 2000, 1600, 2, 0, '2026-12-23 23:01:15', 'Carnes y aves'),
+  ('pesc', 'Pescado blanco', 'g', 2200, 3000, 3200, 3, 0, '2026-12-23 23:01:15', 'Pescados y mariscos'),
+  ('papa', 'Papa amarilla', 'g', 14000, 5000, 450, 2, 0, '2026-12-23 23:01:15', 'Verduras y frutas'),
+  ('cam', 'Camote', 'g', 4000, 2000, 320, 2, 0, '2026-12-23 23:01:15', 'Verduras y frutas'),
+  ('ceb', 'Cebolla roja', 'g', 6000, 2000, 380, 2, 0, '2026-12-23 23:01:15', 'Verduras y frutas'),
+  ('tom', 'Tomate', 'g', 5000, 2000, 400, 2, 0, '2026-12-23 23:01:15', 'Verduras y frutas'),
+  ('lim', 'Limón', 'g', 2500, 2000, 700, 2, 0, '2026-12-23 23:01:15', 'Verduras y frutas'),
+  ('aji', 'Ají amarillo', 'g', 1500, 1000, 900, 2, 0, '2026-12-23 23:01:15', 'Verduras y frutas'),
+  ('cul', 'Culantro', 'g', 600, 300, 800, 2, 0, '2026-12-23 23:01:15', 'Verduras y frutas'),
+  ('palta', 'Palta', 'g', 2000, 1000, 950, 2, 0, '2026-12-23 23:01:15', 'Verduras y frutas'),
+  ('choc', 'Choclo', 'g', 3000, 1000, 600, 2, 0, '2026-12-23 23:01:15', 'Verduras y frutas'),
+  ('arroz', 'Arroz', 'g', 20000, 8000, 420, 1, 0, '2026-12-23 23:01:15', 'Abarrotes'),
+  ('fid', 'Fideo cabello de ángel', 'g', 3000, 1000, 650, 1, 0, '2026-12-23 23:01:15', 'Abarrotes'),
+  ('ace', 'Aceite', 'ml', 9000, 4000, 890, 1, 0, '2026-12-23 23:01:15', 'Abarrotes'),
+  ('sil', 'Sillao', 'ml', 2000, 1000, 1100, 1, 0, '2026-12-23 23:01:15', 'Abarrotes'),
+  ('lev', 'Leche evaporada', 'ml', 5000, 3000, 980, 1, 0, '2026-12-23 23:01:15', 'Lácteos y huevos'),
+  ('cond', 'Leche condensada', 'ml', 900, 1500, 1600, 1, 0, '2026-12-23 23:01:15', 'Lácteos y huevos'),
+  ('huevo', 'Huevos', 'und', 60, 30, 60, 1, 0, '2026-12-23 23:01:15', 'Lácteos y huevos'),
+  ('pan', 'Pan de molde', 'g', 1500, 500, 1200, 1, 0, '2026-12-23 23:01:15', 'Abarrotes'),
+  ('maiz', 'Maíz morado', 'g', 4000, 1500, 750, 1, 0, '2026-12-23 23:01:15', 'Verduras y frutas'),
+  ('az', 'Azúcar', 'g', 8000, 3000, 400, 1, 0, '2026-12-23 23:01:15', 'Abarrotes');
 INSERT INTO platillos VALUES
-  ('lomos', 'Lomo saltado', 'Lomo al wok con cebolla, tomate, papas fritas y arroz.', 'Fondos', 3400, 1, 0),
-  ('ajig', 'Ají de gallina', 'Pollo deshilachado en crema de ají amarillo, con papa y arroz.', 'Fondos', 2600, 1, 0),
-  ('cev', 'Ceviche clásico', 'Pescado del día en limón, con camote y choclo.', 'Entradas', 3600, 1, 0),
-  ('causa', 'Causa de pollo', 'Papa amarilla prensada, pollo y palta.', 'Entradas', 1800, 1, 0),
-  ('sopa', 'Sopa criolla', 'Caldo con carne, fideo, leche y huevo.', 'Sopas', 2200, 1, 0),
-  ('susp', 'Suspiro limeño', 'Manjar suave con merengue y canela.', 'Postres', 1400, 1, 0),
-  ('chi', 'Chicha morada', 'Vaso de 400 ml, con limón.', 'Bebidas', 700, 1, 0);
+  ('lomos', 'Lomo saltado', 'Lomo al wok con cebolla, tomate, papas fritas y arroz.', 'Fondos', 3400, 1, 0, 'aprobada', NULL, NULL, NULL),
+  ('ajig', 'Ají de gallina', 'Pollo deshilachado en crema de ají amarillo, con papa y arroz.', 'Fondos', 2600, 1, 0, 'aprobada', NULL, NULL, NULL),
+  ('cev', 'Ceviche clásico', 'Pescado del día en limón, con camote y choclo.', 'Entradas', 3600, 1, 0, 'aprobada', NULL, NULL, NULL),
+  ('causa', 'Causa de pollo', 'Papa amarilla prensada, pollo y palta.', 'Entradas', 1800, 1, 0, 'aprobada', NULL, NULL, NULL),
+  ('sopa', 'Sopa criolla', 'Caldo con carne, fideo, leche y huevo.', 'Sopas', 2200, 1, 0, 'aprobada', NULL, NULL, NULL),
+  ('susp', 'Suspiro limeño', 'Manjar suave con merengue y canela.', 'Postres', 1400, 1, 0, 'aprobada', NULL, NULL, NULL),
+  ('chi', 'Chicha morada', 'Vaso de 400 ml, con limón.', 'Bebidas', 700, 1, 0, 'aprobada', NULL, NULL, NULL),
+  ('ejr1', 'Tacu tacu con lomo', 'Arroz y papa dorados a la plancha, con lomo y cebolla.', 'Fondos', 3200, 1, 0, 'pendiente', 'ejcoci', NULL, NULL),
+  ('ejr2', 'Chupe de camarones', 'Sopa cremosa con camarones, leche y huevo.', 'Sopas', 3800, 1, 0, 'pendiente', 'ejcoci', NULL, NULL);
+INSERT INTO receta_faltantes VALUES
+  ('ejr2', 'Camarones', 'Pescados y mariscos', 200, 'g');
+INSERT INTO proveedor_categorias VALUES
+  ('ejprov', 'Pescados y mariscos');
 INSERT INTO recetas VALUES
   ('lomos', 'lomo', 180),
   ('lomos', 'papa', 200),
@@ -270,14 +336,22 @@ INSERT INTO recetas VALUES
   ('susp', 'az', 30),
   ('chi', 'maiz', 80),
   ('chi', 'az', 30),
-  ('chi', 'lim', 20);
+  ('chi', 'lim', 20),
+  ('ejr1', 'arroz', 150),
+  ('ejr1', 'lomo', 150),
+  ('ejr1', 'papa', 80),
+  ('ejr1', 'ceb', 50),
+  ('ejr1', 'ace', 30),
+  ('ejr2', 'papa', 120),
+  ('ejr2', 'lev', 80),
+  ('ejr2', 'huevo', 1);
 INSERT INTO pedidos VALUES
-  ('ej1', 1, 'Rosa', 'Mesa 2', NULL, 8200, 'entregado', 1, '2026-12-25 21:08:44', NULL, NULL, 0),
-  ('ej2', 2, 'Martín', 'Para llevar', NULL, 4000, 'entregado', 1, '2026-12-25 21:43:44', NULL, NULL, 0),
-  ('ej3', 3, 'Lucía', 'Mesa 5', NULL, 8600, 'listo', 1, '2026-12-25 22:19:44', NULL, NULL, 0),
-  ('ej4', 4, 'Jorge', 'Mesa 1', 'Papas bien doradas', 5200, 'preparando', 1, '2026-12-25 22:29:44', NULL, NULL, 0),
-  ('ej5', 5, 'Carmen', 'Mesa 3', NULL, 5800, 'nuevo', 1, '2026-12-25 22:37:44', NULL, NULL, 0),
-  ('ej6', 6, 'Diego', 'Mesa 7', NULL, 6600, 'nuevo', 1, '2026-12-25 22:41:44', NULL, NULL, 0);
+  ('ej1', 1, 'Rosa', 'Mesa 2', NULL, 8200, 'entregado', 1, '2026-12-25 21:26:15', NULL, NULL, 0),
+  ('ej2', 2, 'Martín', 'Para llevar', NULL, 4000, 'entregado', 1, '2026-12-25 22:01:15', NULL, NULL, 0),
+  ('ej3', 3, 'Lucía', 'Mesa 5', NULL, 8600, 'listo', 1, '2026-12-25 22:37:15', NULL, NULL, 0),
+  ('ej4', 4, 'Jorge', 'Mesa 1', 'Papas bien doradas', 5200, 'preparando', 1, '2026-12-25 22:47:15', NULL, NULL, 0),
+  ('ej5', 5, 'Carmen', 'Mesa 3', NULL, 5800, 'nuevo', 1, '2026-12-25 22:55:15', NULL, NULL, 0),
+  ('ej6', 6, 'Diego', 'Mesa 7', NULL, 6600, 'nuevo', 1, '2026-12-25 22:59:15', NULL, NULL, 0);
 INSERT INTO pagos VALUES
   ('ej1', 'yape', 'pagado', '48213077'),
   ('ej2', 'efectivo', 'pagado', NULL),
@@ -358,7 +432,13 @@ INSERT INTO pedido_consumo VALUES
   ('ej6', 'cond', 90),
   ('ej6', 'az', 30);
 INSERT INTO compras VALUES
-  ('ejc', 3, 'solicitada', NULL, '2026-12-25 21:43:44', NULL);
+  ('ejc', 3, 'solicitada', NULL, '2026-12-25 22:01:15', NULL);
 INSERT INTO compra_detalle VALUES
   ('ejc', 'pesc', 5000, NULL, 3200);
+INSERT INTO consultas VALUES
+  ('ejq1', 'ejcoci', 'ejr2', 'abierta', '2026-12-25 22:21:15');
+INSERT INTO consulta_detalle VALUES
+  ('ejq1', 0, 'Camarones', 'Pescados y mariscos', 200, 'g');
+INSERT INTO mensajes VALUES
+  ('ejm1', 'ejcoci', 'ejprov', 60, '2026-12-25 22:26:15');
 COMMIT;

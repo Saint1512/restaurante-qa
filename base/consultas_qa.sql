@@ -75,6 +75,23 @@ LEFT JOIN permisos_usuario e ON e.usuario_id = u.id AND e.permiso = x.permiso
 WHERE u.estado = 'activo' AND (u.es_super = 1 OR COALESCE(e.permitido, r.permiso IS NOT NULL) = 1)
 ORDER BY u.nombre, x.permiso;
 
+-- Recetas por estado y autor
+SELECT p.nombre, p.estado, a.nombre AS autor, d.nombre AS decidio,
+       (SELECT COUNT(*) FROM receta_faltantes f WHERE f.platillo_id = p.id) AS faltan
+FROM platillos p
+LEFT JOIN usuarios a ON a.id = p.autor_id
+LEFT JOIN usuarios d ON d.id = p.decidido_por
+WHERE p.eliminado = 0
+ORDER BY p.estado DESC, p.nombre;
+
+-- Respuestas de proveedores
+SELECT d.nombre AS producto, d.categoria, u.nombre_comercial AS proveedor,
+       r.tiene, r.precio_centimos / 100.0 AS precio
+FROM consulta_detalle d
+LEFT JOIN consulta_respuestas r ON r.consulta_id = d.consulta_id AND r.item = d.item
+LEFT JOIN usuarios u ON u.id = r.usuario_id
+ORDER BY producto, precio;
+
 -- ===== VALIDACIONES DE CALIDAD (resultado esperado: 0 filas) =====
 
 -- El total coincide con el detalle
@@ -149,3 +166,23 @@ UNION ALL
 SELECT v.codigo, NULL, 'más usos que el límite'
 FROM vales v JOIN pedidos p ON p.vale_id = v.id AND p.estado <> 'anulado' AND p.descuenta_stock = 1
 GROUP BY v.id HAVING COUNT(*) > v.usos_maximos;
+
+-- Solo se venden recetas aprobadas
+SELECT p.numero, pl.nombre, pl.estado
+FROM pedido_detalle d
+JOIN pedidos p ON p.id = d.pedido_id
+JOIN platillos pl ON pl.id = d.platillo_id
+WHERE pl.estado <> 'aprobada';
+
+-- Toda receta de cocinero aprobada tiene quién la decidió y nada pendiente
+SELECT p.nombre, u.nombre AS cocinero
+FROM platillos p JOIN usuarios u ON u.id = p.autor_id AND u.rol = 'cocinero'
+WHERE p.estado = 'aprobada'
+  AND (p.decidido_por IS NULL OR EXISTS (SELECT 1 FROM receta_faltantes f WHERE f.platillo_id = p.id));
+
+-- No hay mensajes entre proveedores ni con clientes
+SELECT m.id, a.nombre AS de, b.nombre AS para
+FROM mensajes m
+JOIN usuarios a ON a.id = m.de_id
+JOIN usuarios b ON b.id = m.para_id
+WHERE (a.rol = 'proveedor' AND b.rol = 'proveedor') OR 'cliente' IN (a.rol, b.rol);
