@@ -1,7 +1,7 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import { consultar } from '../utilidades/base';
 
-export type Perfil = 'Cliente' | 'Cocinero' | 'Proveedor' | 'Administrador';
+export type Perfil = 'Cliente' | 'Cocinero' | 'Proveedor' | 'Administrador' | 'Mensajes';
 
 export class App {
   readonly dialogo: Locator;
@@ -66,6 +66,19 @@ export class App {
   }
   async cuenta(correo: string) { return (await this.sql(`SELECT * FROM usuarios WHERE contacto = '${correo}'`))[0]; }
 
+  /* ----- Colaboración ----- */
+  propuesta(nombre: string) {
+    return this.page.locator('.prop').filter({ has: this.page.getByRole('heading', { name: nombre, exact: true }) });
+  }
+  async abrirChat(contacto: string) {
+    await this.perfil('Mensajes');
+    await this.page.getByRole('group', { name: 'Contactos' }).getByRole('button', { name: contacto }).click();
+  }
+  async escribir(texto: string) {
+    await this.page.getByRole('textbox', { name: /^Mensaje para/ }).fill(texto);
+    await this.page.keyboard.press('Enter');
+  }
+
   /* ----- Administrador ----- */
   async registrarInsumo(d: { nombre: string; inicial: string; minimo?: string; costo?: string; proveedor?: string }) {
     await this.perfil('Administrador');
@@ -75,6 +88,7 @@ export class App {
     await this.campo('Contenido actual (kg, L o und)').fill(d.inicial);
     await this.campo('Stock mínimo (kg, L o und)').fill(d.minimo ?? '1');
     await this.campo('Costo por kg, L o und (S/)').fill(d.costo ?? '5');
+    await this.lista('Categoría').selectOption('Verduras y frutas');
     await this.campo('Proveedor (opcional)').fill(d.proveedor ?? '');
     await this.enDialogo('Guardar insumo').click();
   }
