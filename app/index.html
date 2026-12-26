@@ -73,60 +73,33 @@ dialog{width:min(620px,calc(100vw - 20px));max-height:calc(100dvh - 24px);border
 </style>
 <dialog id="dlg" aria-label="Formulario"></dialog>
 <div id="toast" role="status"></div>
+<script src="reglas.js"></script>
 <script>
 {
 const $=s=>document.querySelector(s),h=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const ls={get(k,d){try{return JSON.parse(localStorage.getItem('resto.'+k))??d}catch{return d}},set(k,v){try{localStorage.setItem('resto.'+k,JSON.stringify(v))}catch{}}};
-const S=n=>'S/\u00a0'+((n||0)/100).toLocaleString('es-PE',{minimumFractionDigits:2,maximumFractionDigits:2});
-const nf=n=>n.toLocaleString('es-PE',{maximumFractionDigits:3});
-// Texto a número: acepta coma o punto decimal; NaN si no es válido
-const num=t=>{t=String(t??'').trim().replace(',','.');return /^\d+(\.\d+)?$/.test(t)?Number(t):NaN};
-const fac=b=>b==='und'?1:1000,uni=b=>({g:'kg',ml:'L',und:'und'})[b];
-const fq=(q,b)=>b==='und'?nf(q)+' und':Math.abs(q)>=1000?nf(q/1000)+' '+uni(b):nf(q)+' '+b;
-const dia=t=>{const d=new Date(t);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
 const fh=t=>new Date(t).toLocaleString('es-PE',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
 
 /* ---------- Datos: un documento por registro ---------- */
 const COLS=['insumos','platillos','pedidos','conteos','ajustes','compras','config','usuarios','vales','consultas','mensajes','leidos'];
 const D=Object.fromEntries(COLS.map(c=>[c,{}]));
+const {S,nf,num,fac,fq,dia,mez,L,cfg,insumos,CATP,aprob,propuestas,platos,CAT,provs,RESERVA,vencido,consume,movs,stocks,consumoDe,cabe,porciones,costo,totalDe,ROLU,PERMISOS,ROLDEF,NUEVOS,permRol,tiene,puede,puedeTocar,correoOk,contacto,rucOk,usuarios,igual,catsDe,provUsers,atienden,reponer,paraProv,chatOk,idChat,hilo,usosVale,rebaja,valeNo,textoVale,falla,req,pos,cent,cant,opValida,esMia,uni}=crearReglas(D,()=>yo());
 let db=null,listo=false,local=false; // local: sitio público, los datos viven solo en el navegador de cada visitante
 const guarda=()=>{if(local)ls.set('datos',D)};const SID=uid();
-const mez=(a,b)=>{const o={...a};for(const k in b)o[k]=b[k]&&typeof b[k]==='object'&&!Array.isArray(b[k])&&o[k]&&typeof o[k]==='object'?mez(o[k],b[k]):b[k];return o};
+/* Servidor propio (Vercel): guarda en la base, valida cada cambio y manda a cada persona solo lo que puede ver.
+   Si el sitio no tiene servidor, srv queda en null y la app funciona como demostración. */
+let srv=null;
+async function api(ruta,cuerpo){let x;try{x=await fetch('/api/'+ruta,cuerpo?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(cuerpo)}:{})}catch{throw{val:1,message:'No hay conexión con el servidor. Revisa tu internet e intenta de nuevo.'}}
+  const j=await x.json().catch(()=>null);if(!x.ok||!j)throw{val:1,message:j?.error||'El servidor no respondió. Intenta de nuevo.',estado:x.status};return j}
+const recibe=j=>{if(srv?.v>j.v&&srv.yo===j.yo)return;srv={v:j.v,yo:j.yo,hay:j.hay};for(const c of COLS)D[c]=j.datos[c]||{}};
+const escribe=async ops=>recibe(await api('escribir',{ops}));
 const T={
-  async set(c,id,v){if(db)await db.doc(c+'/'+id).set(v);D[c][id]=v;guarda()},
-  async upd(c,id,v){if(db)await db.doc(c+'/'+id).update(v);D[c][id]=mez(D[c][id],v);guarda()},
-  async del(c,id){if(db)await db.doc(c+'/'+id).delete();delete D[c][id];guarda()}
+  async set(c,id,v){if(srv)return escribe([{op:'set',col:c,id,datos:v}]);if(db)await db.doc(c+'/'+id).set(v);D[c][id]=v;guarda()},
+  async upd(c,id,v){if(srv)return escribe([{op:'upd',col:c,id,datos:v}]);if(db)await db.doc(c+'/'+id).update(v);D[c][id]=mez(D[c][id],v);guarda()},
+  async del(c,id){if(srv)return escribe([{op:'del',col:c,id}]);if(db)await db.doc(c+'/'+id).delete();delete D[c][id];guarda()}
 };
-const L=c=>Object.entries(D[c]).map(([id,v])=>({id,...v}));
-const cfg=()=>({nombre:'Mi Restaurante',yape:'',plin:'',titular:'',...D.config.general});
-const insumos=()=>L('insumos').filter(x=>!x.archivado).sort((a,b)=>a.nombre.localeCompare(b.nombre,'es'));
-const CATP=['Carnes y aves','Pescados y mariscos','Verduras y frutas','Lácteos y huevos','Abarrotes','Bebidas','Otros'];
-const aprob=p=>!p.archivado&&(p.estado||'aprobada')==='aprobada';
-const propuestas=()=>L('platillos').filter(p=>!p.archivado&&!aprob(p)).sort((a,b)=>b.ts-a.ts);
-const platos=()=>L('platillos').filter(aprob).sort((a,b)=>CAT.indexOf(a.categoria)-CAT.indexOf(b.categoria)||a.nombre.localeCompare(b.nombre,'es'));
-const CAT=['Entradas','Fondos','Sopas','Postres','Bebidas'];
-const provs=()=>[...new Set([...insumos().map(i=>i.proveedor),...L('usuarios').filter(u=>u.rol==='proveedor'&&u.estado==='activo').map(u=>u.vinculo)].filter(Boolean))].sort();
 
-/* ---------- Reglas de negocio ----------
-   El stock no se guarda: es la suma de los movimientos. Cada operación escribe
-   un solo documento, así un pedido nunca queda registrado sin su descuento. */
-const RESERVA=10*6e4; // Yape y Plin: los insumos quedan separados 10 minutos mientras el cliente paga
-const vencido=p=>p.pago.estado==='esperando'&&Date.now()-p.ts>RESERVA;
-const consume=p=>p.estado==='anulado'?!!p.sinDevolucion:!vencido(p);
-function movs(){const m=[];
-  for(const i of L('insumos'))m.push({i:i.id,q:i.inicial||0,ts:i.ts,d:'Stock inicial'});
-  for(const p of L('pedidos'))if(consume(p))for(const i in p.consumo)m.push({i,q:-p.consumo[i],ts:p.ts,d:'Pedido '+p.num});
-  for(const c of L('conteos'))for(const i in c.lineas)if(c.lineas[i][1]!==c.lineas[i][0])m.push({i,q:c.lineas[i][1]-c.lineas[i][0],ts:c.ts,d:'Ajuste por conteo'});
-  for(const a of L('ajustes'))m.push({i:a.i,q:a.q,ts:a.ts,d:a.motivo});
-  for(const c of L('compras'))if(c.estado==='recibida')for(const l of c.lineas)m.push({i:l.i,q:l.rec??l.q,ts:c.tRec,d:'Compra a '+c.proveedor});
-  return m}
-function stocks(){const s={};for(const m of movs())s[m.i]=(s[m.i]||0)+m.q;return s}
-function consumoDe(cart){const u={};for(const id in cart){const p=D.platillos[id];if(p)for(const r of p.receta)u[r.i]=(u[r.i]||0)+r.q*cart[id]}return u}
-const cabe=(cart,st)=>{const u=consumoDe(cart);return Object.keys(u).every(i=>(st[i]||0)>=u[i])};
-function porciones(p,st){let n=Infinity,lim=null;for(const r of p.receta){const k=Math.max(0,Math.floor((st[r.i]||0)/r.q));if(k<n){n=k;lim=r.i}}return{n:n===Infinity?0:n,lim}}
-const costo=rec=>rec.reduce((t,r)=>{const i=D.insumos[r.i];return t+(i?r.q*i.costo/fac(i.base):0)},0);
-const totalDe=c=>Object.entries(c).reduce((t,[id,n])=>t+(D.platillos[id]?.precio||0)*n,0);
 const espera=ms=>new Promise(r=>setTimeout(r,ms));
 // Un pedido a la vez: turno exclusivo + relectura, para no vender dos veces el mismo insumo
 async function enTurno(fn){
@@ -141,39 +114,13 @@ async function enTurno(fn){
 /* ---------- Cuentas y permisos ----------
    Todo esto corre en el navegador: ordena la experiencia y permite probar las reglas,
    pero la protección real exige repetirlas en un servidor. */
-const ROLU={cliente:'Cliente',cocinero:'Cocinero',proveedor:'Proveedor',admin:'Administrador'};
-const PERMISOS={'pedidos.crear':'Hacer pedidos','vales.usar':'Usar vales de descuento','cocina.pedidos':'Ver y avanzar pedidos de cocina','recetas.ver':'Ver recetas','recetas.crear':'Proponer recetas','recetas.aprobar':'Aprobar o denegar recetas','consultas.crear':'Consultar stock a proveedores','consultas.responder':'Responder consultas de stock','alertas.ver':'Recibir alertas de reposición','chat.usar':'Usar el chat','inventario.contar':'Hacer el inventario diario','inventario.merma':'Registrar mermas','compras.atender':'Atender solicitudes de compra','resumen.ver':'Ver el resumen de ventas','insumos.editar':'Gestionar insumos','platillos.editar':'Gestionar platillos y recetas','pagos.gestionar':'Confirmar pagos y anular pedidos','compras.gestionar':'Pedir y recibir compras','vales.gestionar':'Gestionar vales','usuarios.aprobar':'Aprobar y gestionar cuentas','usuarios.permisos':'Dar permisos a usuarios y roles','admins.crear':'Crear administradores','sql.usar':'Usar consultas SQL','ajustes.editar':'Editar datos del restaurante'};
-const ROLDEF={cliente:['pedidos.crear','vales.usar'],cocinero:['cocina.pedidos','recetas.ver','recetas.crear','consultas.crear','inventario.contar','inventario.merma','chat.usar'],proveedor:['compras.atender','alertas.ver','consultas.responder','chat.usar'],admin:Object.keys(PERMISOS).filter(p=>!['admins.crear','compras.atender','alertas.ver','consultas.responder','recetas.crear','pedidos.crear','vales.usar','cocina.pedidos'].includes(p))};
-// Roles personalizados antes de esta versión: reciben los permisos nuevos que su rol trae por defecto
-const NUEVOS=['recetas.crear','recetas.aprobar','consultas.crear','consultas.responder','alertas.ver','chat.usar'];
-const permRol=rol=>{const g=D.config.permisos,l=g?.[rol],d=ROLDEF[rol]||[];return!l?d:g[rol+'_v']>=2?l:[...new Set([...l,...d.filter(p=>NUEVOS.includes(p))])]};
-const tiene=(u,p)=>!!u&&u.estado==='activo'&&(!!u.super||!(u.sin||[]).includes(p)&&((u.con||[]).includes(p)||permRol(u.rol).includes(p)));
 let SES=ls.get('sesion',null);
-const yo=()=>{const u=SES&&SES.exp>Date.now()&&D.usuarios[SES.id];return u&&u.estado==='activo'?{id:SES.id,...u}:null};
-const puede=p=>tiene(yo(),p);
-const entra=id=>{SES={id,exp:Date.now()+8*36e5};ls.set('sesion',SES)};
-// Quién puede modificar a quién: nadie a sí mismo ni al superusuario; a un administrador, solo quien puede crearlos
-const puedeTocar=u=>!!u&&!u.super&&u.id!==yo()?.id&&(u.rol!=='admin'||puede('admins.crear'));
+const yo=()=>{if(srv){const u=srv.yo&&D.usuarios[srv.yo];return u?{id:srv.yo,...u}:null}const u=SES&&SES.exp>Date.now()&&D.usuarios[SES.id];return u&&u.estado==='activo'?{id:SES.id,...u}:null};
+const entra=id=>{if(srv)return;SES={id,exp:Date.now()+8*36e5};ls.set('sesion',SES)};
 const PERM={avanzar:'cocina.pedidos',pagoOk:'pagos.gestionar',pagoNo:'pagos.gestionar',anular:'pagos.gestionar',insumo:'insumos.editar',archivar:'insumos.editar',kardex:'insumos.editar',aprobarR:'recetas.aprobar',denegarR:'recetas.aprobar',nuevaConsulta:'consultas.crear',consulta:'consultas.crear',cerrarC:'consultas.crear',responder:'consultas.responder',insumoDe:'insumos.editar',categorias:'alertas.ver',chat:'chat.usar',irChat:'chat.usar',enviar:'chat.usar',ocultar:'platillos.editar',archivarP:'platillos.editar',merma:'inventario.merma',guardarConteo:'inventario.contar',nuevaCompra:'compras.gestionar',compra:'compras.gestionar',recibir:'compras.gestionar',delCompra:'compras.gestionar',atender:'compras.atender',noAtender:'compras.atender',config:'ajustes.editar',ejecutar:'sql.usar',esquema:'sql.usar',bajar:'sql.usar',aprobar:'usuarios.aprobar',denegar:'usuarios.aprobar',suspender:'usuarios.aprobar',reactivar:'usuarios.aprobar',vincular:'usuarios.aprobar',nuevaCuenta:'usuarios.aprobar',cuenta:'usuarios.aprobar',permisosDe:'usuarios.permisos',permisos:'usuarios.permisos',nuevoVale:'vales.gestionar',vale:'vales.gestionar',valeActivo:'vales.gestionar'};
 const niega=a=>a==='borrar'?!yo()?.super:a==='platillo'?!puede('platillos.editar')&&!puede('recetas.crear'):PERM[a]&&!puede(PERM[a]);
-const correoOk=t=>/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(t);
-function contacto(canal,t){t=String(t||'').trim();if(canal==='wsp'){t=t.replace(/[\s-]/g,'').replace(/^\+?51(?=9\d{8}$)/,'');if(!/^9\d{8}$/.test(t))falla('El celular debe tener 9 dígitos y empezar en 9.');return t}t=t.toLowerCase();if(!correoOk(t))falla('Escribe un correo válido, por ejemplo ana@example.com.');return t}
-// RUC peruano: 11 dígitos, prefijo válido y dígito verificador (módulo 11). No consulta a SUNAT
-function rucOk(t){if(!/^(10|15|16|17|20)\d{9}$/.test(t))return false;const v=11-[5,4,3,2,7,6,5,4,3,2].reduce((a,p,i)=>a+p*t[i],0)%11;return v%10===+t[10]}
-const usuarios=()=>L('usuarios').sort((a,b)=>a.nombre.localeCompare(b.nombre,'es'));
-const igual=(a,b)=>String(a||'').trim().toLowerCase()===String(b||'').trim().toLowerCase();
 
-/* Proveedores por categoría, alertas y consultas */
-const catsDe=u=>u?.categorias||[];
-const provUsers=()=>L('usuarios').filter(u=>u.rol==='proveedor'&&u.estado==='activo');
-const atienden=cat=>provUsers().filter(u=>catsDe(u).includes(cat));
-const reponer=(u,st)=>insumos().filter(i=>(st[i.id]||0)<i.minimo&&(u.vinculo&&i.proveedor===u.vinculo||catsDe(u).includes(i.categoria)));
-const paraProv=u=>L('consultas').filter(c=>c.items.some(i=>catsDe(u).includes(i.categoria))).sort((a,b)=>b.ts-a.ts);
 const porResponder=u=>paraProv(u).filter(c=>c.estado==='abierta'&&!c.respuestas?.[u.id]);
-/* Chat de a dos: cocineros, proveedores y administradores. Dos proveedores no pueden escribirse */
-const chatOk=(a,b)=>a&&b&&a.id!==b.id&&a.rol!=='cliente'&&b.rol!=='cliente'&&tiene(a,'chat.usar')&&tiene(b,'chat.usar')&&!(a.rol==='proveedor'&&b.rol==='proveedor');
-const idChat=(a,b)=>[a,b].sort().join('__');
-const hilo=(a,b)=>L('mensajes').filter(m=>m.chat===idChat(a,b)).sort((x,y)=>x.ts-y.ts);
 const sinLeer=(u,o)=>U.rol==='mensajes'&&U.chat===o&&!document.hidden?0:hilo(u.id,o).filter(m=>m.de===o&&m.ts>(D.leidos[u.id]?.[o]||0)).length;
 const contactos=u=>L('usuarios').filter(o=>chatOk(u,o)).map(o=>({...o,ult:hilo(u.id,o.id).pop(),n:sinLeer(u,o.id)})).sort((a,b)=>(b.ult?.ts||0)-(a.ult?.ts||0)||a.nombre.localeCompare(b.nombre,'es'));
 const leer=async o=>{const u=yo(),m=u&&o&&hilo(u.id,o).filter(m=>m.de===o).pop();if(!m||(D.leidos[u.id]?.[o]||0)>=m.ts)return;await(D.leidos[u.id]?T.upd:T.set)('leidos',u.id,{[o]:m.ts})};
@@ -190,12 +137,7 @@ let OTP=null;
 function enviarCodigo(canal,dest){OTP={canal,dest,codigo:String(crypto.getRandomValues(new Uint32Array(1))[0]%1e6).padStart(6,'0'),exp:Date.now()+3e5,intentos:5,desde:Date.now()}}
 function revisaCodigo(t){t=String(t||'').trim();if(!OTP||Date.now()>OTP.exp)falla('El código venció. Pide uno nuevo.');if(OTP.intentos<1)falla('Superaste los 5 intentos. Pide un código nuevo.');if(t!==OTP.codigo){OTP.intentos--;falla(OTP.intentos?'Código incorrecto. Te quedan '+OTP.intentos+(OTP.intentos===1?' intento.':' intentos.'):'Superaste los 5 intentos. Pide un código nuevo.')}OTP=null}
 
-/* Vales: cuántas veces se usaron sale de los pedidos, así una anulación devuelve el vale */
-const usosVale=(id,uid)=>L('pedidos').filter(p=>p.vale===id&&p.estado!=='anulado'&&!vencido(p)&&(!uid||p.clienteId===uid)).length;
-const rebaja=(v,sub)=>v.tipo==='%'?Math.round(sub*v.valor/100):v.valor;
-function valeNo(v,sub,uid){if(!v||!v.activo)return'ya no está activo';if(v.cliente&&v.cliente!==uid)return'es de otra persona';if(v.vence<dia(Date.now()))return'venció';if(usosVale(v.id,uid))return'ya lo usaste';if(usosVale(v.id)>=v.usos)return'se agotó';return sub<v.minimo?'compra mínima '+S(v.minimo):''}
-const textoVale=v=>v.tipo==='%'?nf(v.valor)+' % de descuento':S(v.valor)+' de descuento';
-const misVales=()=>puede('vales.usar')?L('vales').filter(v=>v.activo&&v.vence>=dia(Date.now())&&(!v.cliente||v.cliente===yo().id)&&!usosVale(v.id,yo().id)&&usosVale(v.id)<v.usos):[];
+const misVales=()=>puede('vales.usar')?L('vales').filter(v=>v.activo&&v.vence>=dia(Date.now())&&(!v.cliente||v.cliente===yo().id)&&!usosVale(v.id,yo().id)&&!v.agotado&&usosVale(v.id)<v.usos):[];
 const cobro=()=>{const sub=totalDe(U.cart),v=M.vale&&D.vales[M.vale],d=v&&!valeNo({id:M.vale,...v},sub,yo()?.id)?rebaja(v,sub):0;return{sub,d,total:sub-d}};
 
 /* ---------- Estado de pantalla ---------- */
@@ -593,7 +535,7 @@ function vSQL(){const act=U.sql||CONS[0][1],g=v=>CONS.map((c,k)=>!!c[2]===v?`<op
   <label>Consulta<textarea id="sql" rows="9" spellcheck="false" style="font:15px/1.5 ui-monospace,Consolas,monospace">${h(U.sql||CONS[0][1])}</textarea></label>
   <div class="fila">${btn('ejecutar',ocupado?'Ejecutando…':'Ejecutar','','',ocupado?'disabled':'')}${btn('esquema','Ver tablas y columnas','','s')}${desc?btn('bajar','Descargar script SQL','','s'):''}<span class="mut">También con Ctrl + Enter</span></div>
   <div role="status">${!r?'':r.err?`<p class="mal">${h(r.err)}</p>`:`<p class="${r.val?n?'mal':'ok':'mut'}">${r.val?n?`No cumple: ${n} ${n===1?'fila':'filas'} por revisar`:'Cumple: 0 filas, como se esperaba':`${n} ${n===1?'fila':'filas'}${n>200?', se muestran 200':''}`}</p>${n?`<div class="scroll"><table><thead><tr>${r.cols.map(c=>`<th>${h(c)}</th>`).join('')}</tr></thead><tbody>${r.filas.slice(0,200).map(f=>`<tr>${f.map(v=>`<td style="white-space:pre-wrap">${v===null?'<span class="mut">NULL</span>':h(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`:''}`}</div></div>`}
-function cargaMotor(){return motor??=new Promise((ok,no)=>{const e=document.createElement('script');e.src='https://cdn.jsdelivr.net/npm/sql.js@1.10.3/dist/sql-asm.js';e.onload=()=>initSqlJs().then(ok,no);e.onerror=()=>no();document.head.append(e)}).catch(()=>{motor=null;throw{message:'No se pudo cargar el motor SQL. Revisa tu conexión e intenta de nuevo.'}})}
+function cargaMotor(){return motor??=new Promise((ok,no)=>{const e=document.createElement('script');e.integrity='sha384-ur9WCykw0SZNZ8drFEOH/m9+bB+wzKinbF63kpF2yRb4AYvAFbrGvvEC/RfCK8Wp';e.crossOrigin='anonymous';e.src='https://cdn.jsdelivr.net/npm/sql.js@1.10.3/dist/sql-asm.js';e.onload=()=>initSqlJs().then(ok,no);e.onerror=()=>no();document.head.append(e)}).catch(()=>{motor=null;throw{message:'No se pudo cargar el motor SQL. Revisa tu conexión e intenta de nuevo.'}})}
 async function consulta(q){if(ocupado)return;ocupado=true;RES=null;pinta();let b;
   try{const Q=await cargaMotor();b=new Q.Database();b.exec(sqlTexto());const r=b.exec(q).pop();RES={cols:r?.columns||[],filas:r?.values||[],val:CONS.some(c=>c[2]&&c[1]===q)}}catch(e){RES={err:e?.message||'La consulta falló.'}}
   b?.close();ocupado=false;pinta()}
@@ -601,7 +543,7 @@ async function consulta(q){if(ocupado)return;ocupado=true;RES=null;pinta();let b
 /* ---------- Dibujar conservando el foco ---------- */
 function poner(el,html){const a=document.activeElement,en=el.contains(a),k=en&&(a.id?'#'+CSS.escape(a.id):a.dataset.a?`[data-a="${a.dataset.a}"][data-x="${CSS.escape(a.dataset.x||'')}"]`:''),v=a.value,s=[a.selectionStart,a.selectionEnd];el.innerHTML=html;const n=k&&el.querySelector(k);if(n){n.focus({preventScroll:true});if(n.id&&n.setSelectionRange&&s[0]!=null){if(n.value!==v)n.value=v;try{n.setSelectionRange(...s)}catch{}}}}
 function pinta(){
-  if(!listo)return;const st=stocks(),u=yo(),ar=u?areas():[],hay=L('usuarios').length;
+  if(!listo)return;const st=stocks(),u=yo(),ar=u?areas():[],hay=srv?srv.hay:L('usuarios').length;
   $('#marca').textContent=cfg().nombre;
   let r=U.rol;const pend=k=>k==='mensajes'&&u?pendientes(k):0;
   if(u&&!ar.includes(r)&&!location.hash)r=U.rol=ar[0]||'cliente';
@@ -612,9 +554,9 @@ function pinta(){
   const tb=ok&&TAB[r]?`<div class="tabs"><div class="w">${tabsDe(r).map(k=>`<button type="button" data-a="tab" data-x="${k}" aria-pressed="${U.tab[r]===k}" ${nd(pendientes(r,k,st))}>${TAB[r][k]}${nb(pendientes(r,k,st))}</button>`).join('')}</div></div>`:'';
   const nada=!L('insumos').length&&!L('platillos').length;
   const hero=(t,p,b)=>`<div class="hero"><div class="w"><h1>${t}</h1><p>${p}</p><div class="fila">${b}</div></div></div>`,claro='style="background:#fff;color:#2e0c24"';
-  const vista=!hay?hero('Crea la cuenta del superusuario',nada?'Tendrá todos los permisos y podrá crear a los demás administradores. O carga un restaurante de ejemplo con cuentas, carta y pedidos.':'Tus datos siguen aquí. Falta definir quién los administra: esta cuenta tendrá todos los permisos.',btn('crearSuper','Crear superusuario')+(nada?btn('ejemplo','Cargar datos de ejemplo','','s',claro):''))
+  const vista=!hay?hero('Crea la cuenta del superusuario',srv?'Solo puede crearla el correo que autorizó el dueño del sitio.':nada?'Tendrá todos los permisos y podrá crear a los demás administradores. O carga un restaurante de ejemplo con cuentas, carta y pedidos.':'Tus datos siguen aquí. Falta definir quién los administra: esta cuenta tendrá todos los permisos.',btn('crearSuper','Crear superusuario')+(nada&&!srv?btn('ejemplo','Cargar datos de ejemplo','','s',claro):''))
     :!ok?hero(u?'No tienes acceso a esta sección':'Ingresa para continuar',u?'Pide el permiso a un administrador.':'Esta sección es solo para cuentas autorizadas.',u?(ar.length?btn('rol','Ir a mi inicio',ar[0]):''):btn('ingresar','Ingresar')+btn('verCarta','Ver la carta','','s',claro))
-    :nada&&r==='admin'&&U.tab.admin==='resumen'?tb+hero('Empecemos por tu almacén','Registra tus insumos, arma las recetas y la carta quedará lista para recibir pedidos.',btn('insumo','Registrar mi primer insumo'))
+    :nada&&r==='admin'&&U.tab.admin==='resumen'?tb+hero('Empecemos por tu almacén','Registra tus insumos, arma las recetas y la carta quedará lista para recibir pedidos.',btn('insumo','Registrar mi primer insumo')+(srv&&u.super?btn('ejemplo','Cargar carta de ejemplo','','s',claro):''))
     :tb+({cliente:vCliente,cocina:vCocina,proveedor:vProveedor,admin:vAdmin,mensajes:vMensajes})[r](st);
   const hy=$('.hilo')?.scrollTop||0,x=document.querySelector('.tabs .w')?.scrollLeft||0,cx=document.querySelector('.chips')?.scrollLeft||0;
   poner($('#app'),vista);
@@ -624,8 +566,8 @@ function pinta(){
 /* ---------- Ventanas ---------- */
 const inp=(k,t,o='')=>`<label>${t}<input id="m-${k}" data-m="${k}" value="${h(M[k])}" ${o}></label>`;
 const pie=(t,a='s')=>`${M.err?`<p class="mal" role="alert">${h(M.err)}</p>`:''}<div class="fila"><button class="b" ${ocupado?'disabled':''}>${ocupado?'Guardando…':t}</button>${btn('cerrar','Cancelar','','s')}</div>`;
-const canales=()=>`<div class="met">${Object.entries(CANAL).map(([k,t])=>`<button type="button" data-a="canal" data-x="${k}" aria-pressed="${M.canal===k}">${t}</button>`).join('')}</div>${M.canal==='wsp'?inp('contacto','Celular (9 dígitos)','inputmode="tel" autocomplete="tel" maxlength="16"'):inp('contacto','Correo','type="email" inputmode="email" autocomplete="email" maxlength="80"')}`;
-const SIM='<p class="mut">Versión de demostración: el código aparece en pantalla y no se envía ningún mensaje.</p>';
+const canales=()=>srv?inp('contacto','Correo','type="email" inputmode="email" autocomplete="email" maxlength="80"'):`<div class="met">${Object.entries(CANAL).map(([k,t])=>`<button type="button" data-a="canal" data-x="${k}" aria-pressed="${M.canal===k}">${t}</button>`).join('')}</div>${M.canal==='wsp'?inp('contacto','Celular (9 dígitos)','inputmode="tel" autocomplete="tel" maxlength="16"'):inp('contacto','Correo','type="email" inputmode="email" autocomplete="email" maxlength="80"')}`;
+const sim=()=>srv?'':'<p class="mut">Versión de demostración: el código aparece en pantalla y no se envía ningún mensaje.</p>';
 const valeSel=()=>{const vs=misVales(),sub=totalDe(U.cart),c=cobro();return(vs.length?`<label>Vale de descuento<select id="m-vale" data-m="vale"><option value="">Sin vale</option>${vs.map(v=>{const no=valeNo(v,sub,yo().id);return`<option value="${h(v.id)}" ${M.vale===v.id?'selected':''} ${no?'disabled':''}>${h(v.codigo)}: ${textoVale(v)}${no?' ('+no+')':''}</option>`}).join('')}</select></label>`:'')+(c.d?`<div class="fila ent"><span>Subtotal ${S(c.sub)}</span><span class="ok">Descuento −${S(c.d)}</span></div>`:'')};
 const catChk=()=>`<div><b>Categorías de productos que ofreces</b>${CATP.map((c,k)=>`<label class="chk"><input type="checkbox" id="ct${k}" data-ct="${c}" ${M.cats.includes(c)?'checked':''}>${c}</label>`).join('')}</div>`;
 const catSel=(id,m,v)=>`<label>Categoría<select id="${id}" data-m="${m}"><option value="">Elige una</option>${CATP.map(c=>`<option ${c===v?'selected':''}>${c}</option>`).join('')}</select></label>`;
@@ -635,9 +577,9 @@ const V={
  consulta:()=>`<h2>Consultar stock a proveedores</h2><p class="mut">Úsalo para productos que no están en tu lista de insumos.</p>${falta(false)}<div>${btn('masFal','Agregar producto','','s')}</div>${pie('Enviar a proveedores')}`,
  responder:()=>`<h2>Responder consulta</h2>${M.it.map((x,k)=>`<div class="caja"><b>${h(x.nombre)}, ${fq(x.q,x.base)}${x.porcion?' por porción':''}</b><div class="g2"><label>¿Lo tienes?<select id="m-t${k}" data-m="it.${k}.tiene"><option value="">Elige</option><option value="si" ${x.tiene==='si'?'selected':''}>Sí, tengo</option><option value="no" ${x.tiene==='no'?'selected':''}>No tengo</option></select></label><label>Precio por ${uni(x.base)} (S/)<input id="m-p${k}" data-m="it.${k}.precio" value="${h(x.precio)}" inputmode="decimal"></label></div><label>Nota (opcional)<input id="m-n${k}" data-m="it.${k}.nota" value="${h(x.nota)}" maxlength="120"></label></div>`).join('')}${pie('Enviar respuesta')}`,
  categorias:()=>`<h2>Mis categorías</h2>${catChk()}${pie('Guardar categorías')}`,
- ingresar:()=>{const ej=usuarios().filter(u=>u.ejemplo&&u.estado==='activo');return`<h2>Ingresar</h2><p>Te enviaremos un código de 6 dígitos. No necesitas contraseña.</p>${canales()}${SIM}${pie('Enviar código')}<div>${btn('registro','No tengo cuenta','','l')}</div>${ej.length?`<div class="caja"><b>Cuentas de ejemplo</b><p>Entra directo para recorrer cada perfil.</p><div class="fila">${ej.map(u=>btn('entrarEj',u.super?'Superusuario':ROLU[u.rol],u.id,'s')).join('')}</div></div>`:''}`},
- registro:()=>`<h2>${M.super?'Crear superusuario':'Crear cuenta'}</h2>${M.super?'':`<div class="met">${['cliente','cocinero','proveedor'].map(k=>`<button type="button" data-a="rolReg" data-x="${k}" aria-pressed="${M.rol===k}">${ROLU[k]}</button>`).join('')}</div>`}${M.rol==='cocinero'?'<p>Un administrador debe aprobar tu cuenta antes de que puedas entrar.</p>':''}${M.rol==='proveedor'?`${inp('ruc','RUC (11 dígitos)','inputmode="numeric" maxlength="11"')}${inp('razonSocial','Razón social','maxlength="100"')}${inp('nombreComercial','Nombre comercial','maxlength="60"')}${catChk()}`:''}${inp('nombre',M.rol==='proveedor'?'Persona de contacto':'Nombre','maxlength="40" autocomplete="name"')}${canales()}${SIM}${pie('Enviar código')}`,
- codigo:()=>`<h2>Escribe el código</h2>${OTP?`<div class="caja"><span>Mensaje simulado por ${CANAL[OTP.canal]} a <b>${h(OTP.dest)}</b></span><span class="codigo" id="codsim">${OTP.codigo}</span><span class="mut">Vence a los 5 minutos.</span></div>`:''}${inp('codigo','Código de 6 dígitos','inputmode="numeric" autocomplete="one-time-code" maxlength="6"')}${pie('Verificar')}<div>${btn('reenviar','Enviar otro código','','l')}</div>`,
+ ingresar:()=>{const ej=usuarios().filter(u=>u.ejemplo&&u.estado==='activo');return`<h2>Ingresar</h2><p>Te enviaremos un código de 6 dígitos. No necesitas contraseña.</p>${canales()}${sim()}${pie('Enviar código')}<div>${btn('registro','No tengo cuenta','','l')}</div>${ej.length?`<div class="caja"><b>Cuentas de ejemplo</b><p>Entra directo para recorrer cada perfil.</p><div class="fila">${ej.map(u=>btn('entrarEj',u.super?'Superusuario':ROLU[u.rol],u.id,'s')).join('')}</div></div>`:''}`},
+ registro:()=>`<h2>${M.super?'Crear superusuario':'Crear cuenta'}</h2>${M.super?'':`<div class="met">${['cliente','cocinero','proveedor'].map(k=>`<button type="button" data-a="rolReg" data-x="${k}" aria-pressed="${M.rol===k}">${ROLU[k]}</button>`).join('')}</div>`}${M.rol==='cocinero'?'<p>Un administrador debe aprobar tu cuenta antes de que puedas entrar.</p>':''}${M.rol==='proveedor'?`${inp('ruc','RUC (11 dígitos)','inputmode="numeric" maxlength="11"')}${inp('razonSocial','Razón social','maxlength="100"')}${inp('nombreComercial','Nombre comercial','maxlength="60"')}${catChk()}`:''}${inp('nombre',M.rol==='proveedor'?'Persona de contacto':'Nombre','maxlength="40" autocomplete="name"')}${canales()}${sim()}${pie('Enviar código')}`,
+ codigo:()=>`<h2>Escribe el código</h2>${OTP?`<div class="caja"><span>Mensaje simulado por ${CANAL[OTP.canal]} a <b>${h(OTP.dest)}</b></span><span class="codigo" id="codsim">${OTP.codigo}</span><span class="mut">Vence a los 5 minutos.</span></div>`:srv?`<p>Enviamos un código a <b>${h(M.dest)}</b>. Vence a los 5 minutos. Si no lo ves, revisa la carpeta de spam.</p>`:''}${inp('codigo','Código de 6 dígitos','inputmode="numeric" autocomplete="one-time-code" maxlength="6"')}${pie('Verificar')}<div>${btn('reenviar','Enviar otro código','','l')}</div>`,
  aviso:()=>`<h2>${h(M.titulo)}</h2><p>${h(M.texto)}</p><div>${btn('cerrar','Entendido')}</div>`,
  cuenta:()=>`<h2>Crear cuenta</h2><label>Rol<select id="m-rol" data-m="rol" data-rehace>${Object.entries(ROLU).filter(([k])=>k!=='admin'||puede('admins.crear')).map(([k,t])=>`<option value="${k}" ${M.rol===k?'selected':''}>${t}</option>`).join('')}</select></label>${M.rol==='proveedor'?`${inp('ruc','RUC (11 dígitos)','inputmode="numeric" maxlength="11"')}${inp('razonSocial','Razón social','maxlength="100"')}${inp('nombreComercial','Nombre comercial','maxlength="60"')}${catChk()}`:''}${inp('nombre',M.rol==='proveedor'?'Persona de contacto':'Nombre','maxlength="40"')}${canales()}<p class="mut">La cuenta queda activa. La persona confirma su contacto con un código al ingresar.</p>${pie('Crear cuenta')}`,
  denegar:()=>`<h2>Denegar a ${h(D.usuarios[M.id].nombre)}</h2><p>La cuenta queda rechazada y no podrá entrar ni registrarse otra vez con ese contacto.</p>${inp('motivo','Motivo','maxlength="80"')}${pie('Denegar cuenta')}`,
@@ -649,7 +591,7 @@ const V={
  merma:()=>`<h2>Registrar merma</h2><p class="mut">Producto vencido, derramado o malogrado que sale del almacén.</p><label>Insumo<select id="m-i" data-m="i"><option value="">Elige un insumo</option>${insumos().map(i=>`<option value="${h(i.id)}" ${M.i===i.id?'selected':''}>${h(i.nombre)}</option>`).join('')}</select></label><div class="g2">${inp('q','Cantidad (kg, L o und)','inputmode="decimal"')}${inp('motivo','Motivo','maxlength="80"')}</div>${pie('Descontar del stock')}`,
  kardex:()=>{const i=D.insumos[M.id];let s=0;const f=movs().filter(m=>m.i===M.id).sort((a,b)=>a.ts-b.ts).map(m=>{s+=m.q;return[fh(m.ts),h(m.d),`<span class="${m.q<0?'mal':'ok'}">${m.q>0?'+':''}${fq(m.q,i.base)}</span>`,fq(s,i.base)]}).reverse().slice(0,60);return`<h2>Movimientos de ${h(i.nombre)}</h2>${tabla(['Fecha','Motivo','>Cantidad','>Saldo'],f)}<div>${btn('cerrar','Cerrar','','s')}</div>`},
  pedido:()=>{const st=stocks(),c=Object.entries(U.cart).filter(([id])=>D.platillos[id]);return c.length?`<h2>Revisa tu pedido</h2>${c.map(([id,n])=>{const p=D.platillos[id];return`<div class="fila ent"><span><b>${h(p.nombre)}</b><br>${S(p.precio*n)}</span>${step(id,n,cabe({...U.cart,[id]:n+1},st))}</div>`}).join('')}<div class="fila ent caja" style="display:flex"><b>Total</b><span class="tot">${S(totalDe(U.cart))}</span></div><div class="g2">${inp('cliente','Tu nombre','maxlength="40" autocomplete="given-name"')}${inp('lugar','Mesa (vacío si es para llevar)','maxlength="20"')}</div>${inp('nota','Indicaciones para cocina (opcional)','maxlength="140"')}${pie('Continuar al pago').replace('Cancelar','Seguir eligiendo')}`:`<h2>Tu pedido está vacío</h2><div>${btn('cerrar','Ver la carta')}</div>`},
- pago:()=>{const c=cfg(),m=M.metodo,n=c[m],k=cobro();return`<h2>¿Cómo quieres pagar?</h2>${valeSel()}<div class="fila ent"><span>Total a pagar</span><span class="tot">${S(k.total)}</span></div><div class="met">${Object.entries(MET).map(([k,t])=>`<button type="button" data-a="metodo" data-x="${k}" aria-pressed="${m===k}">${t}</button>`).join('')}</div>${m==='yape'||m==='plin'?n?`<p>Separamos tus platillos por 10 minutos y te mostramos el número para pagar.</p>${pie('Separar y pagar con '+MET[m])}`:`<p class="mal">El restaurante todavía no registró su número de ${MET[m]}. Elige otro medio.</p>`:m==='tarjeta'?`<div class="caja"><b>Pasarela en modo de prueba</b><p>No se cobra dinero ni se piden datos de tarjeta. Elige la respuesta que daría la pasarela.</p><div class="fila">${btn('pasarela','Simular pago aprobado','ok','',ocupado?'disabled':'')}${btn('pasarela','Simular rechazo','no','s')}</div></div>${M.err?`<p class="mal" role="alert">${h(M.err)}</p>`:''}`:m==='efectivo'?`<p>Acércate a caja y paga ${S(k.total)}. Tu pedido pasa a cocina cuando se registre el cobro.</p>${pie('Enviar pedido')}`:''}<div>${btn('verPedido','Volver a mi pedido','','l')}</div>`},
+ pago:()=>{const c=cfg(),m=M.metodo,n=c[m],k=cobro();return`<h2>¿Cómo quieres pagar?</h2>${valeSel()}<div class="fila ent"><span>Total a pagar</span><span class="tot">${S(k.total)}</span></div><div class="met">${Object.entries(MET).filter(([k])=>k!=='tarjeta'||!srv).map(([k,t])=>`<button type="button" data-a="metodo" data-x="${k}" aria-pressed="${m===k}">${t}</button>`).join('')}</div>${m==='yape'||m==='plin'?n?`<p>Separamos tus platillos por 10 minutos y te mostramos el número para pagar.</p>${pie('Separar y pagar con '+MET[m])}`:`<p class="mal">El restaurante todavía no registró su número de ${MET[m]}. Elige otro medio.</p>`:m==='tarjeta'?`<div class="caja"><b>Pasarela en modo de prueba</b><p>No se cobra dinero ni se piden datos de tarjeta. Elige la respuesta que daría la pasarela.</p><div class="fila">${btn('pasarela','Simular pago aprobado','ok','',ocupado?'disabled':'')}${btn('pasarela','Simular rechazo','no','s')}</div></div>${M.err?`<p class="mal" role="alert">${h(M.err)}</p>`:''}`:m==='efectivo'?`<p>Acércate a caja y paga ${S(k.total)}. Tu pedido pasa a cocina cuando se registre el cobro.</p>${pie('Enviar pedido')}`:''}<div>${btn('verPedido','Volver a mi pedido','','l')}</div>`},
  yapear:()=>{const p=D.pedidos[M.id],c=cfg(),n=c[p.pago.metodo];return`<h2>Paga tu pedido ${p.num}</h2>${vencido(p)?'<p class="mal">La reserva venció. Si todavía no pagaste, no lo hagas: arma un pedido nuevo. Si ya pagaste, registra tu operación.</p>':`<div class="caja"><p>Envía <b>${S(p.total)}</b> por ${MET[p.pago.metodo]} a:</p><div class="fila ent"><span class="tot">${h(n)}</span>${btn('copiar','Copiar número',n,'s')}</div>${c.titular?`<p>A nombre de ${h(c.titular)}</p>`:''}</div>`}${inp('op','Número de operación','inputmode="numeric" maxlength="15"')}<p class="mut">Está en la constancia de la app. El restaurante lo verifica y tu pedido pasa a cocina.</p>${pie('Ya pagué, enviar').replace('Cancelar','Pagar después')}`},
  corregir:()=>`<h2>Corregir número de operación</h2><p>No encontramos un pago con el número ${h(D.pedidos[M.id].pago.op)}.</p>${inp('op','Número de operación','inputmode="numeric" maxlength="15"')}${pie('Enviar de nuevo')}`,
  compra:()=>`<h2>Nueva solicitud de compra</h2><label>Proveedor<select id="m-prov" data-m="prov">${provs().map(p=>`<option ${p===M.prov?'selected':''}>${h(p)}</option>`).join('')}</select></label><div id="lin">${linCompra()}</div>${pie('Enviar solicitud')}`,
@@ -662,15 +604,8 @@ function calc(){const r=M.rec.map(x=>({i:x.i,q:num(x.q)})).filter(x=>x.i&&x.q>0)
 function linCompra(){const st=stocks();return insumos().filter(i=>i.proveedor===M.prov).map(i=>{M.ln[i.id]??=(st[i.id]||0)<i.minimo?String(Math.ceil((2*i.minimo-(st[i.id]||0))/fac(i.base))):'';return`<label style="margin-bottom:10px">${h(i.nombre)}: hay ${fq(st[i.id]||0,i.base)}, mínimo ${fq(i.minimo,i.base)}<input id="m-l${h(i.id)}" data-m="ln.${h(i.id)}" value="${h(M.ln[i.id])}" inputmode="decimal" placeholder="Cantidad en ${uni(i.base)}"></label>`}).join('')}
 function ventana(){const d=$('#dlg');if(!M){if(d.open)d.close();return}const y=d.scrollTop;poner(d,`<form novalidate>${V[M.t]()}</form>`);if(!d.open)d.showModal();else d.scrollTop=y}
 const abre=(t,o={})=>{M={t,...o};ventana();$('#dlg').scrollTop=0},cierra=t=>{M=null;ventana();pinta();if(t)toast(t)};
-const falla=t=>{throw{val:1,message:t}};
-const req=(t,m)=>{t=String(t||'').trim();return t||falla(m)};
-const pos=(t,m,cero)=>{const n=num(t);return n>0||cero&&n===0?n:falla(m)};
-const cent=n=>Math.round(n*100);
-// Cantidad en g, ml o und: se valida después de redondear, que es lo que se guarda
-const cant=(t,b,m,cero)=>{const n=pos(t,m,cero);if(b==='und'&&n%1)falla('Las unidades deben ser números enteros.');const q=Math.round(n*fac(b));if(!q&&(n||!cero))falla('La cantidad es demasiado pequeña: el mínimo es '+(b==='und'?'1 unidad.':'0.001 '+uni(b)+'.'));return q};
 
 /* ---------- Guardar ventanas ---------- */
-function opValida(op,sin){op=String(op||'').trim();if(!/^\d{6,15}$/.test(op))falla('El número de operación debe tener entre 6 y 15 dígitos.');if(L('pedidos').some(p=>p.id!==sin&&p.pago.op===op&&p.estado!=='anulado'))falla('Ese número de operación ya se usó en otro pedido.');return op}
 async function crearPedido(pago){let nuevo;
   if(!puede('pedidos.crear'))falla(yo()?'Tu cuenta no puede hacer pedidos.':'Tu sesión terminó. Ingresa de nuevo para pedir.');
   await enTurno(async()=>{
@@ -697,7 +632,7 @@ const G={
   const f=fac(M.base),q=(k,m)=>{const n=pos(M[k],m,1)*f;if(M.base==='und'&&n%1)falla('Las unidades deben ser números enteros.');return Math.round(n)},v={nombre,minimo:q('minimo','El stock mínimo debe ser un número, por ejemplo 2.5.'),costo:cent(pos(M.costo,'El costo debe ser un número, por ejemplo 4.50.',1)),proveedor:M.proveedor.trim(),categoria:M.categoria||falla('Elige la categoría del insumo.')};
   if(M.id)await T.upd('insumos',M.id,v);else{const id=uid();await T.set('insumos',id,{...v,base:M.base,inicial:q('inicial','El contenido actual debe ser un número, por ejemplo 10.'),ts:Date.now()});
    // Completa las recetas propuestas que esperaban este insumo
-   for(const p of propuestas()){const x=(p.faltan||[]).find(x=>igual(x.nombre,nombre)&&x.base===M.base);if(x)await T.upd('platillos',p.id,{receta:[...p.receta,{i:id,q:x.q}],faltan:p.faltan.filter(y=>y!==x)})}}cierra('Insumo guardado')},
+   if(!srv)for(const p of propuestas()){const x=(p.faltan||[]).find(x=>igual(x.nombre,nombre)&&x.base===M.base);if(x)await T.upd('platillos',p.id,{receta:[...p.receta,{i:id,q:x.q}],faltan:p.faltan.filter(y=>y!==x)})}}cierra('Insumo guardado')},
  async platillo(){const nombre=req(M.nombre,'Escribe el nombre del platillo.'),precio=cent(pos(M.precio,'El precio debe ser mayor que cero.'));if(!precio)falla('El precio mínimo es S/ 0.01.');const ed=puede('platillos.editar'),pv=M.id?D.platillos[M.id]:null;if(!ed&&pv&&(pv.autor!==yo().id||aprob(pv)))falla('Solo puedes cambiar tus propuestas.');if([...platos(),...propuestas()].some(p=>p.id!==M.id&&p.nombre.toLowerCase()===nombre.toLowerCase()))falla('Ya existe un platillo con ese nombre.');
   const faltan=M.fijo?[]:leeFal(true),rec=M.rec.filter(r=>r.i||r.q);if(!rec.length&&!faltan.length)falla('Agrega al menos un insumo a la receta.');
   const receta=rec.map(r=>{if(!r.i)falla('Elige el insumo en cada línea de la receta.');return{i:r.i,q:pos(r.q,'Cada insumo necesita una cantidad mayor que cero.')}});
@@ -709,9 +644,9 @@ const G={
   const m=nuevos.length&&puede('consultas.crear')?await consultar(nuevos,id):'';cierra(m||(ed?'Platillo guardado':'Receta enviada para aprobación'))},
  async merma(){if(!M.i)falla('Elige un insumo.');const i=D.insumos[M.i],q=cant(M.q,i.base,'La cantidad debe ser mayor que cero.');if(q>(stocks()[M.i]||0))falla('No puedes descontar más de lo que hay: '+fq(stocks()[M.i]||0,i.base)+'.');await T.set('ajustes',uid(),{i:M.i,q:-q,motivo:'Merma: '+req(M.motivo,'Escribe el motivo.'),ts:Date.now()});cierra('Merma registrada')},
  async pedido(){req(M.cliente,'Escribe tu nombre para llamarte cuando esté listo.');const d={cliente:M.cliente,lugar:M.lugar,nota:M.nota};if(!yo()){U.luego=d;return A.ingresar()}abre('pago',{...d,metodo:'',op:'',vale:'',total:totalDe(U.cart)})},
- async ingresar(){const dest=contacto(M.canal,M.contacto),u=L('usuarios').find(u=>u.canal===M.canal&&u.contacto===dest);if(!u)falla('No hay una cuenta con ese '+(M.canal==='wsp'?'celular':'correo')+'. Puedes crearla.');enviarCodigo(M.canal,dest);abre('codigo',{codigo:'',para:'ingresar',uid:u.id})},
- async registro(){if(M.super&&L('usuarios').length)falla('Ya existe un superusuario.');const v=nuevaCuenta();enviarCodigo(v.canal,v.contacto);abre('codigo',{codigo:'',para:'registro',v:{...v,super:!!M.super}})},
- async codigo(){const m=M;revisaCodigo(m.codigo);let id=m.uid;
+ async ingresar(){if(srv)return pideCodigo({para:'ingresar',contacto:contacto('correo',M.contacto)});const dest=contacto(M.canal,M.contacto),u=L('usuarios').find(u=>u.canal===M.canal&&u.contacto===dest);if(!u)falla('No hay una cuenta con ese '+(M.canal==='wsp'?'celular':'correo')+'. Puedes crearla.');enviarCodigo(M.canal,dest);abre('codigo',{codigo:'',para:'ingresar',uid:u.id})},
+ async registro(){if(M.super&&(srv?srv.hay:L('usuarios').length))falla('Ya existe un superusuario.');const v=nuevaCuenta();if(srv)return pideCodigo({para:M.super?'super':'registro',contacto:v.contacto,datos:v});enviarCodigo(v.canal,v.contacto);abre('codigo',{codigo:'',para:'registro',v:{...v,super:!!M.super}})},
+ async codigo(){const m=M;if(srv){const j=await api('verificar',{contacto:m.dest,codigo:m.codigo});if(j.aviso)return abre('aviso',{titulo:j.aviso[0],texto:j.aviso[1]});srv.v=0;recibe(j);return inicio(j.yo)}revisaCodigo(m.codigo);let id=m.uid;
   if(m.para==='registro'){if(m.v.super?L('usuarios').length:L('usuarios').some(u=>u.contacto===m.v.contacto||m.v.ruc&&u.ruc===m.v.ruc))falla('Esa cuenta ya fue creada.');id=uid();await T.set('usuarios',id,{...m.v,estado:m.v.rol==='cocinero'?'pendiente':'activo',ts:Date.now()})}
   const u=D.usuarios[id],no={pendiente:['Tu cuenta espera aprobación','Un administrador debe aprobarla. Cuando lo haga, ingresa con este mismo contacto.'],rechazado:['Tu cuenta fue rechazada','Motivo: '+u.motivo],suspendido:['Tu cuenta está suspendida','Motivo: '+u.motivo]}[u.estado];
   if(no)return abre('aviso',{titulo:no[0],texto:no[1]});inicio(id)},
@@ -729,11 +664,10 @@ const G={
  async corregir(){await T.upd('pedidos',M.id,{pago:{estado:'verificar',op:opValida(M.op,M.id)}});cierra('Enviado para verificar')},
  async compra(){const lineas=insumos().filter(i=>i.proveedor===M.prov&&String(M.ln[i.id]||'').trim()).map(i=>({i:i.id,nombre:i.nombre,base:i.base,costo:i.costo,q:cant(M.ln[i.id],i.base,'Revisa la cantidad de '+i.nombre+'.')}));if(!lineas.length)falla('Indica la cantidad de al menos un insumo.');await T.set('compras',uid(),{proveedor:M.prov,lineas,estado:'solicitada',ts:Date.now()});cierra('Solicitud enviada a '+M.prov)},
  async atender(){const c=D.compras[M.id];if(!esMia(c))falla('Esta solicitud es de otro proveedor.');if(c.estado!=='solicitada')falla('Esta solicitud ya fue atendida.');await T.upd('compras',M.id,{estado:'enviada',guia:M.guia.trim(),lineas:c.lineas.map((l,k)=>({...l,q:cant(M.ln[k].q,l.base,'Revisa la cantidad de '+l.nombre+'.',1),costo:cent(pos(M.ln[k].c,'Revisa el precio de '+l.nombre+'.',1))}))});cierra('Envío confirmado')},
- async recibir(){const c=D.compras[M.id];if(c.estado!=='enviada')falla('Esta compra ya fue recibida.');const lineas=c.lineas.map((l,k)=>{const rec=cant(M.ln[k].q,l.base,'Revisa la cantidad de '+l.nombre+'.',1);if(rec>l.q)falla('No puedes recibir más de lo enviado de '+l.nombre+': '+fq(l.q,l.base)+'.');return{...l,rec}});await T.upd('compras',M.id,{estado:'recibida',tRec:Date.now(),lineas});for(const l of lineas)if(l.rec&&D.insumos[l.i])await T.upd('insumos',l.i,{costo:l.costo});cierra('Stock actualizado')},
+ async recibir(){const c=D.compras[M.id];if(c.estado!=='enviada')falla('Esta compra ya fue recibida.');const lineas=c.lineas.map((l,k)=>{const rec=cant(M.ln[k].q,l.base,'Revisa la cantidad de '+l.nombre+'.',1);if(rec>l.q)falla('No puedes recibir más de lo enviado de '+l.nombre+': '+fq(l.q,l.base)+'.');return{...l,rec}});await T.upd('compras',M.id,{estado:'recibida',tRec:Date.now(),lineas});if(!srv)for(const l of lineas)if(l.rec&&D.insumos[l.i])await T.upd('insumos',l.i,{costo:l.costo});cierra('Stock actualizado')},
  async anular(){const p=D.pedidos[M.id];if(['anulado','entregado'].includes(p.estado))falla('Este pedido ya no se puede anular.');await T.upd('pedidos',M.id,{estado:'anulado',motivo:req(M.motivo,'Escribe el motivo.'),sinDevolucion:p.estado!=='nuevo'});cierra('Pedido anulado')},
  async config(){for(const k of['yape','plin'])if(M[k]&&!/^9\d{8}$/.test(M[k].trim()))falla('El número de '+MET[k]+' debe tener 9 dígitos y empezar en 9.');await T.set('config','general',{nombre:req(M.nombre,'Escribe el nombre del restaurante.'),yape:M.yape.trim(),plin:M.plin.trim(),titular:M.titular.trim()});cierra('Datos guardados')},
- async borrar(){if(M.conf!=='BORRAR')falla('Escribe BORRAR en mayúsculas.');for(const c of COLS)for(const id of Object.keys(D[c]))await T.del(c,id);U.cart={};U.conteo={};SES=null;ls.set('sesion',null);U.rol='cliente';history.replaceState(null,'','#');cierra('Datos borrados')}};
-const esMia=c=>{const u=yo();return u.rol!=='proveedor'||c.proveedor===u.vinculo};
+ async borrar(){if(M.conf!=='BORRAR')falla('Escribe BORRAR en mayúsculas.');if(srv){srv.v=0;await escribe([{op:'borrarTodo'}])}else for(const c of COLS)for(const id of Object.keys(D[c]))await T.del(c,id);U.cart={};U.conteo={};SES=null;ls.set('sesion',null);U.rol='cliente';history.replaceState(null,'','#');cierra('Datos borrados')}};
 // Valida los datos de una cuenta nueva, la cree la persona o un administrador
 function nuevaCuenta(){const v={rol:M.rol,nombre:req(M.nombre,'Escribe el nombre.'),canal:M.canal,contacto:contacto(M.canal,M.contacto)};
   const ya=L('usuarios').find(u=>u.contacto===v.contacto);if(ya)falla(ya.estado==='rechazado'?'Este contacto pertenece a una cuenta rechazada.':'Ya existe una cuenta con ese contacto. Ingresa con ella.');
@@ -744,6 +678,7 @@ function nuevaCuenta(){const v={rol:M.rol,nombre:req(M.nombre,'Escribe el nombre
   return v}
 function inicio(id){entra(id);const l=U.luego;U.luego=null;if(l&&puede('pedidos.crear')&&Object.keys(U.cart).length){U.rol='cliente';M=null;irA();abre('pago',{...l,metodo:'',op:'',vale:'',total:totalDe(U.cart)});return}
   const suya={admin:'admin',cocinero:'cocina',proveedor:'proveedor'}[D.usuarios[id].rol]||'cliente';U.rol=verArea(suya)?suya:areas()[0]||'cliente';M=null;ventana();irA();toast('Hola, '+D.usuarios[id].nombre)}
+const pideCodigo=async q=>{await api('codigo',q);abre('codigo',{codigo:'',dest:q.contacto,pet:q})};
 async function corre(fn){if(ocupado)return;ocupado=true;if(M)M.err='';const m=M;try{await fn()}catch(e){const t=e?.val||!e?.code?e?.message||'Algo falló. Intenta de nuevo.':({invalid_argument:'No tienes permiso para guardar en esta aplicación.',quota_exceeded:'El almacenamiento está lleno.'})[e.code]||'No se pudo guardar. Revisa tu conexión e intenta de nuevo.';if(M)M.err=t;else toast(t);if(!e?.val)console.error(e)}ocupado=false;if(M)ventana();pinta();if(m&&M===m&&M.err)$('#dlg [role=alert]')?.scrollIntoView({block:'nearest'})}
 
 /* ---------- Acciones ---------- */
@@ -751,6 +686,7 @@ const val=(n,b)=>String(n/fac(b));
 const ped=(id,ok,v)=>corre(async()=>{const p=D.pedidos[id];if(!ok(p))falla('Este pedido ya cambió de estado.');await T.upd('pedidos',id,v(p))});
 const irA=()=>{if(TAB[U.rol]&&!tabsDe(U.rol).includes(U.tab[U.rol]))U.tab[U.rol]=tabsDe(U.rol)[0]||Object.keys(TAB[U.rol])[0];const n=U.rol+(TAB[U.rol]?'-'+U.tab[U.rol]:'');ls.set('rol',U.rol);if(location.hash.slice(1)!==n)location.hash=n;pinta();scrollTo(0,0)};
 const A={
+ recargar(){location.reload()},
  aprobarR(x){corre(async()=>{const p=D.platillos[x];if(p.estado!=='pendiente')falla('Esta receta ya fue atendida.');if((p.faltan||[]).length||!p.receta.length)falla('Todavía faltan insumos por registrar.');await T.upd('platillos',x,{estado:'aprobada',motivo:'',decision:{por:yo().id,ts:Date.now()}});toast('Receta aprobada: ya está en la carta')})},
  denegarR(x){abre('denegarR',{id:x,motivo:''})},
  nuevaConsulta(){abre('consulta',{fal:[{nombre:'',categoria:'',q:'',base:'g'}]})},
@@ -767,9 +703,9 @@ const A={
  registro(){abre('registro',{rol:'cliente',nombre:'',canal:'correo',contacto:'',ruc:'',razonSocial:'',nombreComercial:'',cats:[]})},
  crearSuper(){abre('registro',{super:true,rol:'admin',nombre:'',canal:'correo',contacto:''})},
  rolReg(x){M.rol=x;M.err='';ventana()},canal(x){M.canal=x;M.contacto='';M.err='';ventana()},
- reenviar(){corre(async()=>{const f=OTP?30-Math.floor((Date.now()-OTP.desde)/1000):0;if(f>0)falla('Espera '+f+' segundos para pedir otro código.');const c=M.v||D.usuarios[M.uid];enviarCodigo(c.canal,c.contacto);M.codigo=''})},
+ reenviar(){corre(async()=>{if(srv){await api('codigo',M.pet);M.codigo='';return}const f=OTP?30-Math.floor((Date.now()-OTP.desde)/1000):0;if(f>0)falla('Espera '+f+' segundos para pedir otro código.');const c=M.v||D.usuarios[M.uid];enviarCodigo(c.canal,c.contacto);M.codigo=''})},
  entrarEj(x){if(D.usuarios[x]?.ejemplo)inicio(x)},
- salir(){SES=null;ls.set('sesion',null);U.cart={};U.conteo={};U.luego=null;U.chat='';U.txt='';U.rol='cliente';M=null;ventana();irA();toast('Sesión cerrada')},
+ async salir(){if(srv){try{const j=await api('salir',{});srv.v=0;recibe(j)}catch(e){return toast(e.message)}}SES=null;ls.set('sesion',null);U.cart={};U.conteo={};U.luego=null;U.chat='';U.txt='';U.rol='cliente';M=null;ventana();irA();toast('Sesión cerrada')},
  aprobar(x){corre(async()=>{if(D.usuarios[x].estado!=='pendiente')falla('Esta cuenta ya fue atendida.');await T.upd('usuarios',x,{estado:'activo',decision:{por:yo().id,ts:Date.now()}});toast('Cuenta aprobada')})},
  denegar(x){abre('denegar',{id:x,motivo:''})},suspender(x){abre('suspender',{id:x,motivo:''})},
  reactivar(x){corre(async()=>{if(!puedeTocar({id:x,...D.usuarios[x]})||D.usuarios[x].estado!=='suspendido')falla('No puedes reactivar esta cuenta.');await T.upd('usuarios',x,{estado:'activo',motivo:''});toast('Cuenta reactivada')})},
@@ -848,15 +784,26 @@ async function ejemplo(){
   P.ejr2=pr({nombre:'Chupe de camarones',categoria:'Sopas',precio:3800,desc:'Sopa cremosa con camarones, leche y huevo.',receta:[{i:'papa',q:120},{i:'lev',q:80},{i:'huevo',q:1}],faltan:[{nombre:'Camarones',categoria:CATP[1],base:'g',q:200}]},40);
   const Co={ejq1:{autor:'ejcoci',platillo:'ejr2',items:[{...P.ejr2.faltan[0],porcion:true}],estado:'abierta',ts:t-40*6e4}},Me={ejm1:{chat:idChat('ejcoci','ejprov'),de:'ejcoci',para:'ejprov',texto:'Hola, envié una consulta por camarones. ¿Tienes para mañana?',ts:t-35*6e4}};
   const Va={ejv1:{codigo:'BIENVENIDA10',tipo:'%',valor:10,minimo:3000,vence:dia(t+30*d),usos:100,cliente:'',activo:true,ts:t-d},ejv2:{codigo:'ANA5',tipo:'monto',valor:500,minimo:2000,vence:dia(t+15*d),usos:1,cliente:'ejcli',activo:true,ts:t-d}};
+  if(srv){const lim=({ts,estado,autor,motivo,...x})=>x;await escribe([...Object.entries(I).map(([id,v])=>({op:'set',col:'insumos',id,datos:lim(v)})),...Object.entries(P).filter(([,v])=>v.estado!=='pendiente').map(([id,v])=>({op:'set',col:'platillos',id,datos:lim(v)}))]);toast('Carta de ejemplo cargada');return}
   for(const[c,o]of[['usuarios',Us],['vales',Va],['consultas',Co],['mensajes',Me],['insumos',I],['platillos',P],['pedidos',Q],['compras',{ejc:{proveedor:B,estado:'solicitada',ts:t-36e5,lineas:[{i:'pesc',nombre:'Pescado blanco',base:'g',q:5000,costo:3200}]}}],['config',{general:{nombre:cfg().nombre,yape:'900000000',plin:'900000000',titular:'Titular de ejemplo'}}]])await Promise.all(Object.entries(o).map(([id,v])=>T.set(c,id,v)));
   entra('ejsuper');U.rol='admin';toast('Datos de ejemplo cargados')}
 
 /* ---------- Arranque ---------- */
 const aviso=t=>{$('#aviso').innerHTML=t?`<div class="w">${t}</div>`:''};
+// Trae los cambios de los demás: cada 4 segundos, o cada 30 si nadie toca la pantalla en 5 minutos
+let uso=Date.now(),caido=false;for(const e of['pointerdown','keydown'])addEventListener(e,()=>uso=Date.now());
+async function trae(){if(document.hidden||ocupado)return;const antes=srv.yo;
+  try{let j=await api('datos?v='+srv.v);if(j.igual&&j.yo!==srv.yo)j=await api('datos');if(caido){caido=false;aviso('')}if(ocupado||j.igual)return;if(antes&&!j.yo){srv.v=0;M=null;ventana();toast('Tu sesión terminó.')}recibe(j);pinta()}
+  catch(e){if(!caido){caido=true;aviso('Sin conexión con el servidor. Lo que ves puede estar desactualizado.')}}}
+function sigue(){const vuelta=async()=>{await trae();setTimeout(vuelta,Date.now()-uso>3e5?30000:4000)};setTimeout(vuelta,4000);document.addEventListener('visibilitychange',()=>{if(!document.hidden){uso=Date.now();trae()}})}
 async function inicia(){
   const hot=window.claude?.hot,s=hot?.data;if(s?.U)U={...U,...s.U};
   hot?.snapshot?.(()=>({U,M:M&&M.t!=='codigo'?{...M,err:''}:null}));ruta();
   const reabre=()=>{if(s?.M&&V[s.M.t]&&!niega(s.M.t)&&(!s.M.id||Object.values(D).some(c=>c[s.M.id]))){M=s.M;ventana()}};
+  if(!window.claude?.use&&location.protocol!=='file:'){
+    let e;try{const x=await fetch('/api/estado');e=x.status>=500?null:await x.json().catch(()=>({}))}catch{e=null}
+    if(e===null){aviso('No hay conexión con el servidor. '+btn('recargar','Reintentar','','l'));return}
+    if(e.servidor){try{recibe(await api('datos'))}catch(x){aviso(h(x.message)+' '+btn('recargar','Reintentar','','l'));return}listo=true;pinta();reabre();sigue();return}}
   if(!window.claude?.use){local=listo=true;const lee=()=>{const d=ls.get('datos',{});for(const c of COLS)D[c]=d[c]||{}};lee();addEventListener('storage',e=>{if(e.key==='resto.datos'||e.key==='resto.sesion'){lee();SES=ls.get('sesion',null);pinta()}});aviso('Demostración: los datos se guardan solo en este navegador. No escribas datos personales reales.');pinta();reabre();return}
   window.claude.use('downloads').then(d=>{desc=d;pinta()}).catch(()=>{});
   const reloj=setTimeout(()=>{if(!listo)aviso('Los datos están tardando en responder. '+btn('demo','Abrir una demostración sin guardar','','l'))},10000);
