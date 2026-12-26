@@ -2,12 +2,30 @@
 
 Fecha: 25 de diciembre de 2026.
 
-**Estado actual: 29 de 29 casos automatizados cumplen y no quedan defectos abiertos conocidos.**
+**Estado actual: 52 de 52 casos automatizados cumplen (62 ejecuciones) y no quedan defectos abiertos conocidos.**
 
 | Ciclo | Versión | Casos que cumplen | Defectos abiertos |
 |---|---|---|---|
 | 1 | «Consola SQL» | 24 de 27 | DEF-01, DEF-02, DEF-03 |
 | 2 (retest y regresión) | «Corrige DEF-01 a DEF-03» | 29 de 29 | Ninguno conocido |
+| 3 (cuentas, permisos y vales) | «Accesos y vales» | 52 de 52 | Ninguno conocido |
+
+## Ciclo 3: cuentas, permisos y vales
+
+| Módulo | Casos | Cumplen |
+|---|---|---|
+| Guardado en el navegador | CP-30 | 1 de 1 |
+| Clientes y códigos de acceso | CP-31 a CP-35 | 5 de 5 |
+| Aprobación de cocineros | CP-36 y CP-37 | 2 de 2 |
+| Proveedores y RUC | CP-38 a CP-40 | 3 de 3 |
+| Administradores y permisos | CP-41 a CP-47 | 7 de 7 |
+| Vales de descuento | CP-48 a CP-52 | 5 de 5 |
+
+Durante el desarrollo, CP-41 mostró que un administrador nuevo entraba a la vista de cocina. Se corrigió antes de publicar.
+
+**Riesgo conocido:** los permisos se aplican en el navegador. Alguien con conocimientos técnicos puede saltárselos en su propia copia de la demostración. Para uso real hay que repetir cada regla en un servidor.
+
+**No probado:** envío real de correos o WhatsApp, y consulta del RUC en SUNAT.
 
 ## Ciclo 2: retest
 

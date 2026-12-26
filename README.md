@@ -21,11 +21,23 @@ npm run reporte       # último reporte HTML
 | Carpeta | Contenido |
 |---|---|
 | `app/` | Copia local de la aplicación que se prueba |
-| `tests/` | Casos CP-01 a CP-30, agrupados por módulo |
+| `tests/` | Casos CP-01 a CP-52, agrupados por módulo |
 | `paginas/` | Acciones reutilizables de la app (Page Object) |
 | `utilidades/` | Preparación de datos y consultas SQL |
 | `base/` | Base SQLite de ejemplo, script y consultas |
 | `evidencias/` | Capturas de la ejecución manual en Chrome |
+
+## Cuentas y permisos
+
+| Rol | Cómo se crea | Acceso inicial |
+|---|---|---|
+| Cliente | Se registra con correo o WhatsApp | Carta, pedidos y vales |
+| Cocinero | Se registra, pero un administrador debe aprobarlo; si lo deniega, la cuenta queda rechazada | Cocina, recetas, inventario y mermas |
+| Proveedor | Se registra con RUC, razón social y nombre comercial | Solo sus solicitudes de compra |
+| Administrador | Lo crea el superusuario | Gestión; no puede crear otros administradores salvo permiso expreso |
+| Superusuario | Primera cuenta del sistema | Todo |
+
+Se ingresa con un código de 6 dígitos, sin contraseña. **Los códigos son simulados: aparecen en pantalla y no se envía ningún correo ni WhatsApp.** El RUC se valida por formato y dígito verificador, sin consultar a SUNAT.
 
 ## Publicación
 
@@ -38,7 +50,7 @@ npm run reporte       # último reporte HTML
 - El sitio público guarda los datos solo en el navegador de cada visitante: no hay servidor ni datos compartidos.
 - La versión privada, con base de datos, se verificó a mano en Chrome (ver `REPORTE-PRUEBAS.md`).
 - La pasarela de tarjeta es simulada. No se mueve dinero.
-- No se cubre: carga, seguridad de accesos (la app aún no tiene inicio de sesión) ni navegadores distintos de Chromium.
+- No se cubre: carga, seguridad de accesos (los permisos se aplican en el navegador, no en un servidor) ni navegadores distintos de Chromium.
 
 ## Defectos encontrados
 
