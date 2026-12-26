@@ -59,7 +59,7 @@ export class App {
     await this.completarCodigo();
   }
   async ingresar(correo: string) {
-    await this.boton('Ingresar').click();
+    await this.page.locator('#sesion').getByRole('button', { name: 'Ingresar', exact: true }).click();
     await this.campo('Correo').fill(correo);
     await this.enDialogo('Enviar código').click();
     await this.completarCodigo();
