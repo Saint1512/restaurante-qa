@@ -21,7 +21,7 @@ npm run reporte       # último reporte HTML
 | Carpeta | Contenido |
 |---|---|
 | `app/` | Copia local de la aplicación que se prueba |
-| `tests/` | Casos CP-01 a CP-52, agrupados por módulo |
+| `tests/` | Casos CP-01 a CP-64, agrupados por módulo |
 | `paginas/` | Acciones reutilizables de la app (Page Object) |
 | `utilidades/` | Preparación de datos y consultas SQL |
 | `base/` | Base SQLite de ejemplo, script y consultas |
@@ -32,12 +32,21 @@ npm run reporte       # último reporte HTML
 | Rol | Cómo se crea | Acceso inicial |
 |---|---|---|
 | Cliente | Se registra con correo o WhatsApp | Carta, pedidos y vales |
-| Cocinero | Se registra, pero un administrador debe aprobarlo; si lo deniega, la cuenta queda rechazada | Cocina, recetas, inventario y mermas |
-| Proveedor | Se registra con RUC, razón social y nombre comercial | Solo sus solicitudes de compra |
+| Cocinero | Se registra, pero un administrador debe aprobarlo; si lo deniega, la cuenta queda rechazada | Cocina, inventario, mermas, propuestas de receta y consultas a proveedores |
+| Proveedor | Se registra con RUC, razón social, nombre comercial y categorías de productos | Sus solicitudes, alertas y consultas de stock |
 | Administrador | Lo crea el superusuario | Gestión; no puede crear otros administradores salvo permiso expreso |
 | Superusuario | Primera cuenta del sistema | Todo |
 
 Se ingresa con un código de 6 dígitos, sin contraseña. **Los códigos son simulados: aparecen en pantalla y no se envía ningún correo ni WhatsApp.** El RUC se valida por formato y dígito verificador, sin consultar a SUNAT.
+
+## Recetas, proveedores y chat
+
+1. El cocinero propone una receta con los insumos del almacén. Si falta alguno, lo agrega con su categoría.
+2. Cada insumo que falta se consulta automáticamente a los proveedores de esa categoría, que responden si lo tienen y a qué precio.
+3. El administrador registra el insumo desde la respuesta y la receta se completa sola.
+4. El administrador aprueba o deniega la receta. Solo las aprobadas llegan a la carta; una denegada se puede corregir y reenviar.
+
+Los proveedores reciben además alertas cuando un insumo de sus categorías baja del mínimo. El chat es de a dos, entre cocineros, proveedores y administradores; dos proveedores no pueden escribirse. Las alertas y mensajes se ven dentro de la app: no se envían por correo ni WhatsApp.
 
 ## Publicación
 

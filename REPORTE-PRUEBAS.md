@@ -2,13 +2,26 @@
 
 Fecha: 25 de diciembre de 2026.
 
-**Estado actual: 52 de 52 casos automatizados cumplen (62 ejecuciones) y no quedan defectos abiertos conocidos.**
+**Estado actual: 64 de 64 casos automatizados cumplen (74 ejecuciones) y no quedan defectos abiertos conocidos.**
 
 | Ciclo | Versión | Casos que cumplen | Defectos abiertos |
 |---|---|---|---|
 | 1 | «Consola SQL» | 24 de 27 | DEF-01, DEF-02, DEF-03 |
 | 2 (retest y regresión) | «Corrige DEF-01 a DEF-03» | 29 de 29 | Ninguno conocido |
 | 3 (cuentas, permisos y vales) | «Accesos y vales» | 52 de 52 | Ninguno conocido |
+| 4 (recetas, proveedores y chat) | «Recetas y chat» | 64 de 64 | Ninguno conocido |
+
+## Ciclo 4: recetas, proveedores y chat
+
+| Módulo | Casos | Cumplen |
+|---|---|---|
+| Propuesta y aprobación de recetas | CP-53 a CP-55 | 3 de 3 |
+| Insumos que faltan, categorías y alertas | CP-56 a CP-60 | 5 de 5 |
+| Chat | CP-61 a CP-64 | 4 de 4 |
+
+También se comprobó que los datos creados con la versión anterior, incluidos roles personalizados, siguen funcionando.
+
+**No probado:** chat entre dos dispositivos distintos. En el sitio público no es posible, porque los datos viven en cada navegador.
 
 ## Ciclo 3: cuentas, permisos y vales
 
