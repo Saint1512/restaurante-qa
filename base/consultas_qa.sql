@@ -60,13 +60,28 @@ JOIN insumos i ON i.id = d.insumo_id
 WHERE d.cantidad_contada <> d.cantidad_sistema
 ORDER BY soles;
 
+-- Cuentas por rol y estado
+SELECT rol, estado, COUNT(*) AS cuentas
+FROM usuarios
+GROUP BY rol, estado
+ORDER BY rol, estado;
+
+-- Permisos efectivos por persona
+SELECT u.nombre, u.rol, x.permiso
+FROM usuarios u
+JOIN (SELECT DISTINCT permiso FROM permisos_rol UNION SELECT permiso FROM permisos_usuario) x
+LEFT JOIN permisos_rol r ON r.rol = u.rol AND r.permiso = x.permiso
+LEFT JOIN permisos_usuario e ON e.usuario_id = u.id AND e.permiso = x.permiso
+WHERE u.estado = 'activo' AND (u.es_super = 1 OR COALESCE(e.permitido, r.permiso IS NOT NULL) = 1)
+ORDER BY u.nombre, x.permiso;
+
 -- ===== VALIDACIONES DE CALIDAD (resultado esperado: 0 filas) =====
 
 -- El total coincide con el detalle
-SELECT p.numero, p.total_centimos, SUM(d.cantidad * d.precio_centimos) AS suma_detalle
+SELECT p.numero, p.total_centimos, p.descuento_centimos, SUM(d.cantidad * d.precio_centimos) AS suma_detalle
 FROM pedidos p LEFT JOIN pedido_detalle d ON d.pedido_id = p.id
 GROUP BY p.id
-HAVING p.total_centimos <> COALESCE(SUM(d.cantidad * d.precio_centimos), 0);
+HAVING p.total_centimos + p.descuento_centimos <> COALESCE(SUM(d.cantidad * d.precio_centimos), 0);
 
 -- El consumo coincide con la receta
 -- Puede dar filas si la receta se editó después del pedido
@@ -109,3 +124,28 @@ FROM compra_detalle d
 JOIN compras c ON c.id = d.compra_id
 JOIN insumos i ON i.id = d.insumo_id
 WHERE d.cantidad_recibida > d.cantidad;
+
+-- Ningún cocinero activo sin aprobación
+SELECT u.nombre, u.contacto
+FROM usuarios u
+LEFT JOIN usuarios a ON a.id = u.decidido_por
+WHERE u.rol = 'cocinero' AND u.estado = 'activo'
+  AND (a.id IS NULL OR u.decidido_en IS NULL);
+
+-- Cada contacto y cada RUC es de una sola cuenta
+SELECT 'contacto' AS dato, contacto AS valor, COUNT(*) AS cuentas
+FROM usuarios GROUP BY contacto HAVING COUNT(*) > 1
+UNION ALL
+SELECT 'ruc', ruc, COUNT(*)
+FROM usuarios WHERE ruc IS NOT NULL GROUP BY ruc HAVING COUNT(*) > 1;
+
+-- Los vales respetan mínimo, dueño y límite de usos
+SELECT v.codigo, p.numero, 'mínimo o dueño' AS problema
+FROM pedidos p JOIN vales v ON v.id = p.vale_id
+WHERE p.estado <> 'anulado'
+  AND (p.total_centimos + p.descuento_centimos < v.minimo_centimos
+       OR (v.cliente_id IS NOT NULL AND v.cliente_id <> COALESCE(p.cliente_id, '')))
+UNION ALL
+SELECT v.codigo, NULL, 'más usos que el límite'
+FROM vales v JOIN pedidos p ON p.vale_id = v.id AND p.estado <> 'anulado' AND p.descuenta_stock = 1
+GROUP BY v.id HAVING COUNT(*) > v.usos_maximos;
