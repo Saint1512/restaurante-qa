@@ -124,6 +124,7 @@ test.describe('Proveedores: RUC y datos comerciales', () => {
     await app.campo('RUC (11 dígitos)').fill(ruc);
     await app.campo('Razón social').fill('Verduras de Prueba S.A.C.');
     await app.campo('Nombre comercial').fill(comercial);
+    await app.dialogo.getByLabel('Verduras y frutas').check();
     await app.campo('Persona de contacto').fill('Inés');
     await app.campo('Correo').fill('ines@example.com');
     await app.enDialogo('Enviar código').click();
@@ -256,5 +257,5 @@ test('CP-47 Sin datos, lo primero es crear al superusuario', async ({ page }) =>
   await d.getByLabel('Código de 6 dígitos').fill(await d.locator('#codsim').innerText());
   await d.getByRole('button', { name: 'Verificar' }).click();
   await expect(page.getByRole('heading', { name: 'Empecemos por tu almacén' })).toBeVisible();
-  await expect(page.getByRole('navigation', { name: 'Perfil' }).getByRole('button')).toHaveCount(4);
+  await expect(page.getByRole('navigation', { name: 'Perfil' }).getByRole('button')).toHaveCount(5);
 });

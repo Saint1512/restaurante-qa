@@ -1,11 +1,11 @@
 import { test, expect } from '../utilidades/fixtures';
 
 test.describe('Consultas SQL e integridad', () => {
-  test('CP-24 Las 10 validaciones cumplen después de operar', async ({ app }) => {
+  test('CP-24 Las 13 validaciones cumplen después de operar', async ({ app }) => {
     await app.pedirConTarjeta('Causa de pollo', 'Valeria');
     const val: [string, string, number?][] = await app.page.evaluate(() => (window as any).__t.CONS);
     const reglas = val.filter(c => c[2]);
-    expect(reglas).toHaveLength(10);
+    expect(reglas).toHaveLength(13);
     for (const [nombre, sql] of reglas) expect.soft(await app.sql(sql), nombre).toEqual([]);
   });
 
