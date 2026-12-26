@@ -1,8 +1,8 @@
-# Reporte de pruebas, fase 1
+# Reporte de pruebas
 
 Fecha: 25 de diciembre de 2026.
 
-**Estado actual: 64 de 64 casos automatizados cumplen (74 ejecuciones) y no quedan defectos abiertos conocidos.**
+**Estado actual: 81 de 81 casos automatizados cumplen (91 ejecuciones) y no quedan defectos abiertos conocidos.**
 
 | Ciclo | Versión | Casos que cumplen | Defectos abiertos |
 |---|---|---|---|
@@ -10,6 +10,29 @@ Fecha: 25 de diciembre de 2026.
 | 2 (retest y regresión) | «Corrige DEF-01 a DEF-03» | 29 de 29 | Ninguno conocido |
 | 3 (cuentas, permisos y vales) | «Accesos y vales» | 52 de 52 | Ninguno conocido |
 | 4 (recetas, proveedores y chat) | «Recetas y chat» | 64 de 64 | Ninguno conocido |
+| 5 (servidor compartido) | «Servidor» | 81 de 81 | Ninguno conocido |
+
+## Ciclo 5: servidor, base compartida e ingreso por correo
+
+| Tema | Casos | Cumplen |
+|---|---|---|
+| Ingreso por correo y superusuario | CP-65 a CP-67, CP-73, CP-75 | 5 de 5 |
+| Trabajo entre equipos: pedidos, chat, recetas, compras, vales | CP-68, CP-69, CP-78, CP-79 | 4 de 4 |
+| Permisos y privacidad en el servidor | CP-70, CP-71, CP-74, CP-80 | 4 de 4 |
+| Concurrencia e integridad | CP-72, CP-76 | 2 de 2 |
+| SQL con cabeceras de seguridad y borrado total | CP-77, CP-81 | 2 de 2 |
+
+Los 17 casos se ejecutaron sobre Postgres embebido (PGlite) y sobre PostgreSQL 16.
+
+Defectos hallados al revisar el código, corregidos antes de publicar:
+
+| ID | Defecto | Regresión |
+|---|---|---|
+| DEF-06 | La API aceptaba cantidades de receta como texto; al sumar consumos se concatenaban | CP-76 |
+| DEF-07 | La API aceptaba identificadores reservados como `__proto__` | CP-70 |
+| DEF-08 | Una lectura simultánea a una escritura podía quedar con datos viejos y versión nueva | Sin caso automatizado; revisado en el código |
+
+**No probado:** entrega real de correos, carga con muchos usuarios y el servidor ya encendido en Vercel con Neon.
 
 ## Ciclo 4: recetas, proveedores y chat
 

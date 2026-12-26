@@ -2,17 +2,26 @@
   "name": "restaurante-qa",
   "version": "1.0.0",
   "private": true,
-  "description": "Pruebas automatizadas del Sistema de restaurante (fase 1): interfaz y validación en base de datos",
+  "description": "Sistema de restaurante: app, servidor y pruebas automatizadas",
   "scripts": {
     "test": "playwright test",
     "test:ver": "playwright test --project=escritorio --headed --workers=1",
     "test:ui": "playwright test --ui",
-    "reporte": "playwright show-report"
+    "reporte": "playwright show-report",
+    "servidor": "node servidor-local.mjs"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.6.4",
     "@playwright/test": "1.63.0",
     "@types/node": "22.10.2",
-    "sql.js": "1.10.3",
-    "@types/sql.js": "1.4.9"
+    "@types/sql.js": "1.4.9",
+    "sql.js": "1.10.3"
+  },
+  "dependencies": {
+    "nodemailer": "11.3.0",
+    "pg": "8.23.1"
+  },
+  "engines": {
+    "node": ">=20"
   }
 }

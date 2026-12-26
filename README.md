@@ -14,18 +14,33 @@ npx playwright install chromium
 npm test              # todas las pruebas
 npm run test:ver      # con el navegador a la vista
 npm run reporte       # último reporte HTML
+npm run servidor      # app completa con servidor en http://127.0.0.1:4174
 ```
 
 ## Estructura
 
 | Carpeta | Contenido |
 |---|---|
-| `app/` | Copia local de la aplicación que se prueba |
-| `tests/` | Casos CP-01 a CP-64, agrupados por módulo |
+| `app/` | La aplicación: `index.html` y `reglas.js`, las reglas que comparten navegador y servidor |
+| `api/`, `servidor/` | Servidor para Vercel: ingreso, permisos, lectura y escritura en Postgres |
+| `tests/` | Casos CP-01 a CP-81, agrupados por módulo |
 | `paginas/` | Acciones reutilizables de la app (Page Object) |
 | `utilidades/` | Preparación de datos y consultas SQL |
 | `base/` | Base SQLite de ejemplo, script y consultas |
 | `evidencias/` | Capturas de la ejecución manual en Chrome |
+
+## Demostración y servidor
+
+| | Demostración (GitHub Pages) | Con servidor (Vercel configurado) |
+|---|---|---|
+| Datos | En el navegador de cada visitante | En Postgres, compartidos entre equipos |
+| Código de ingreso | Simulado, en pantalla | Llega por correo |
+| Permisos | En el navegador | Los valida el servidor en cada cambio |
+| Tarjeta | Simulada | No disponible |
+
+Para encenderlo, sigue [CONFIGURAR-SERVIDOR.md](CONFIGURAR-SERVIDOR.md). El servidor recalcula precios, descuentos y stock, atiende las escrituras de a una y envía a cada persona solo los datos de su trabajo. Los mensajes privados no los lee ni el superusuario desde la app; quien administra la base sí podría verlos.
+
+`npm run servidor` usa un Postgres embebido y no envía correos: los códigos se consultan en `/pruebas/correo?para=tu@correo`. El correo del superusuario local es `duena@example.com`.
 
 ## Cuentas y permisos
 
@@ -37,7 +52,7 @@ npm run reporte       # último reporte HTML
 | Administrador | Lo crea el superusuario | Gestión; no puede crear otros administradores salvo permiso expreso |
 | Superusuario | Primera cuenta del sistema | Todo |
 
-Se ingresa con un código de 6 dígitos, sin contraseña. **Los códigos son simulados: aparecen en pantalla y no se envía ningún correo ni WhatsApp.** El RUC se valida por formato y dígito verificador, sin consultar a SUNAT.
+Se ingresa con un código de 6 dígitos, sin contraseña. **En la demostración los códigos son simulados y aparecen en pantalla.** Con servidor llegan por correo. El RUC se valida por formato y dígito verificador, sin consultar a SUNAT.
 
 ## Recetas, proveedores y chat
 
@@ -56,10 +71,10 @@ Los proveedores reciben además alertas cuando un insumo de sus categorías baja
 ## Alcance
 
 - Cada prueba parte de datos de ejemplo limpios y no toca la app publicada.
-- El sitio público guarda los datos solo en el navegador de cada visitante: no hay servidor ni datos compartidos.
+- Las pruebas del servidor (CP-65 a CP-81) usan varios navegadores a la vez y también llaman directo a la API para intentar saltarse los permisos.
 - La versión privada, con base de datos, se verificó a mano en Chrome (ver `REPORTE-PRUEBAS.md`).
 - La pasarela de tarjeta es simulada. No se mueve dinero.
-- No se cubre: carga, seguridad de accesos (los permisos se aplican en el navegador, no en un servidor) ni navegadores distintos de Chromium.
+- No se cubre: carga, entrega real de correos ni navegadores distintos de Chromium.
 
 ## Defectos encontrados
 
